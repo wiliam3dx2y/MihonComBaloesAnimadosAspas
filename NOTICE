@@ -1,0 +1,66 @@
+MihonComBaloesAnimadosAspas
+Copyright © 2026 Wiliam (wiliam3dx2y)
+
+This project is an independent, unofficial derivative work based on Mihon
+(https://github.com/mihonapp/mihon), licensed under the Apache License, Version 2.0.
+This fork is not affiliated with, endorsed by, or maintained by the Mihon Open Source Project.
+
+================================================================================
+ORIGINAL COPYRIGHT NOTICES AND THIRD-PARTY CREDITS
+================================================================================
+
+1. Mihon (https://github.com/mihonapp/mihon)
+   License: Apache License, Version 2.0
+   Base commit: 2cf5477dd03632af1ba30b5a1a5da0dfaedb8637
+   Copyright © 2015 Javier Tomás
+   Copyright © 2024 Mihon Open Source Project
+
+2. ascon-bubble (https://huggingface.co/drmzero/ascon-bubble)
+   Model file: app/src/main/assets/ascon-bubble-tiny-int8.onnx
+   License: Apache License, Version 2.0
+   Used for on-device speech bubble and text box detection.
+
+3. ONNX Runtime (https://github.com/microsoft/onnxruntime)
+   Dependency: com.microsoft.onnxruntime:onnxruntime-android
+   License: MIT License
+   Copyright (c) Microsoft Corporation
+
+================================================================================
+SUMMARY OF MODIFICATIONS (Apache License 2.0, Section 4(b))
+================================================================================
+
+The following upstream Mihon files were modified in this fork to add on-device
+speech bubble detection, localized bubble magnification, manual bubble editing,
+semi-transparent navigation controls, Manga/Comic reading direction modes, and
+local PDF reading support:
+
+Modified files:
+- README.md
+- app/build.gradle.kts
+- app/proguard-rules.pro
+- app/src/main/java/eu/kanade/presentation/reader/settings/GeneralSettingsPage.kt
+- app/src/main/java/eu/kanade/tachiyomi/ui/reader/ReaderActivity.kt
+- app/src/main/java/eu/kanade/tachiyomi/ui/reader/loader/ChapterLoader.kt
+- app/src/main/java/eu/kanade/tachiyomi/ui/reader/setting/ReaderPreferences.kt
+- app/src/main/java/eu/kanade/tachiyomi/ui/reader/viewer/ReaderPageImageView.kt
+- app/src/main/java/eu/kanade/tachiyomi/ui/reader/viewer/pager/Pager.kt
+- app/src/main/java/eu/kanade/tachiyomi/ui/reader/viewer/pager/PagerPageHolder.kt
+- app/src/main/java/eu/kanade/tachiyomi/ui/reader/viewer/pager/PagerPageTracker.kt
+- app/src/main/java/eu/kanade/tachiyomi/ui/reader/viewer/pager/PagerViewer.kt
+- gradle/libs.versions.toml
+- i18n/src/commonMain/moko-resources/base/strings.xml
+- source-local/src/main/kotlin/tachiyomi/source/local/LocalSource.kt
+- source-local/src/main/kotlin/tachiyomi/source/local/io/Format.kt
+
+Added files:
+- NOTICE
+- app/src/main/assets/ascon-bubble-tiny-int8.onnx
+- app/src/main/java/eu/kanade/presentation/reader/BubbleNavigationOverlay.kt
+- app/src/main/java/eu/kanade/tachiyomi/ui/reader/loader/PdfPageLoader.kt
+- app/src/main/java/eu/kanade/tachiyomi/ui/reader/viewer/bubble/BubbleDetector.kt
+- app/src/main/java/eu/kanade/tachiyomi/ui/reader/viewer/bubble/BubbleEditStore.kt
+- app/src/main/java/eu/kanade/tachiyomi/ui/reader/viewer/bubble/BubbleLayout.kt
+- app/src/main/java/eu/kanade/tachiyomi/ui/reader/viewer/bubble/BubbleMagnifierView.kt
+- app/src/main/java/eu/kanade/tachiyomi/ui/reader/viewer/bubble/BubbleOverlayView.kt
+- app/src/main/java/eu/kanade/tachiyomi/ui/reader/viewer/bubble/BubbleShape.kt
+- app/src/main/java/eu/kanade/tachiyomi/ui/reader/viewer/bubble/BubbleUiState.kt
