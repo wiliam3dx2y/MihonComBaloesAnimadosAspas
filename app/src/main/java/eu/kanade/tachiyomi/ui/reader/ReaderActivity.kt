@@ -11,6 +11,7 @@ import android.os.Bundle
 import android.view.ViewConfiguration
 import android.view.WindowManager
 import android.widget.Toast
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
@@ -71,6 +72,7 @@ import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import dev.zacsweers.metro.Inject
 import eu.kanade.domain.base.BasePreferences
+import eu.kanade.presentation.reader.BubbleNavigationOverlay
 import eu.kanade.presentation.reader.DisplayRefreshHost
 import eu.kanade.presentation.reader.OrientationSelectDialog
 import eu.kanade.presentation.reader.ReaderContentOverlay
@@ -105,6 +107,7 @@ import eu.kanade.tachiyomi.ui.reader.viewer.Viewer
 import eu.kanade.tachiyomi.ui.reader.viewer.ViewerEasing
 import eu.kanade.tachiyomi.ui.reader.viewer.ViewerNavigation.Action
 import eu.kanade.tachiyomi.ui.reader.viewer.ViewerNavigation.NavigationRegion
+import eu.kanade.tachiyomi.ui.reader.viewer.pager.PagerViewer
 import eu.kanade.tachiyomi.ui.webview.WebViewActivity
 import eu.kanade.tachiyomi.util.system.openInBrowser
 import eu.kanade.tachiyomi.util.system.readerBackgroundColor
@@ -212,6 +215,9 @@ class ReaderActivity : BaseActivity() {
             val state by viewModel.state.collectAsState()
             val general by settingsViewModel.general.collectAsState()
             val showPageNumber by readerPreferences.showPageNumber.collectAsState()
+            val bubbleReading by readerPreferences.bubbleReading.collectAsState()
+            val bubbleNavMenu by readerPreferences.bubbleNavMenu.collectAsState()
+            val bubbleShowNumbers by readerPreferences.bubbleShowNumbers.collectAsState()
             val flashOnPageChange by readerPreferences.flashOnPageChange.collectAsState()
             val colorOverlayEnabled by readerPreferences.colorFilter.collectAsState()
             val colorOverlay by readerPreferences.colorFilterValue.collectAsState()
@@ -300,6 +306,33 @@ class ReaderActivity : BaseActivity() {
                             .align(Alignment.BottomCenter)
                             .navigationBarsPadding(),
                     )
+                }
+
+                val pagerViewer = keyViewer as? PagerViewer
+                if (bubbleReading && pagerViewer != null && !state.menuVisible) {
+                    val bubbleUiState by pagerViewer.bubbleUiState.collectAsState()
+                    BackHandler(enabled = bubbleUiState.isEditing) {
+                        pagerViewer.cancelBubbleEditing()
+                    }
+                    if (bubbleNavMenu || bubbleUiState.isEditing) {
+                        BubbleNavigationOverlay(
+                            uiState = bubbleUiState,
+                            showMenu = bubbleNavMenu,
+                            showNumbers = bubbleShowNumbers,
+                            abovePageIndicator = showPageNumber,
+                            onPrevious = pagerViewer::moveBackward,
+                            onNext = pagerViewer::moveForward,
+                            onSelectBubble = pagerViewer::selectBubble,
+                            onToggleMagnifier = pagerViewer::toggleBubble,
+                            onToggleNumbers = pagerViewer::toggleShowBubbleNumbers,
+                            onStartEdit = pagerViewer::startBubbleEditing,
+                            onSelectEditTool = pagerViewer::setBubbleEditTool,
+                            onUndoEdit = pagerViewer::undoBubbleEdit,
+                            onResetAuto = pagerViewer::resetBubblesToAuto,
+                            onCancelEdit = pagerViewer::cancelBubbleEditing,
+                            onSaveEdit = pagerViewer::saveBubbleEdits,
+                        )
+                    }
                 }
 
                 if (flashOnPageChange) {
@@ -666,6 +699,12 @@ class ReaderActivity : BaseActivity() {
      */
     fun onViewerTap(pos: Offset) {
         val action = settingsViewModel.navigation.value?.getAction(pos) ?: Action.MENU
+        if (readerPreferences.bubbleReading.get() && readerPreferences.bubbleNavMenu.get() && viewer is PagerViewer) {
+            if (viewModel.state.value.menuVisible || action == Action.MENU) {
+                toggleMenu()
+            }
+            return
+        }
         when (action) {
             Action.MENU -> toggleMenu()
             Action.FORWARD -> viewer?.moveForward()

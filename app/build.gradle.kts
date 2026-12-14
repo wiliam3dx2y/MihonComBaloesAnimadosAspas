@@ -295,6 +295,9 @@ dependencies {
 
     implementation(libs.webgpuviewer)
 
+    // Finding speech bubbles
+    implementation(libs.onnxruntime.android)
+
     // UI libraries
     implementation(libs.material)
     implementation(libs.photoView)

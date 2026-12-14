@@ -69,8 +69,10 @@ class PagerPageTracker(
             val allowPreload = checkAllowPreload(page as? ReaderPage)
             val forward = when {
                 currentPage is ReaderPage && page is ReaderPage -> {
-                    // if both pages have the same number, it's a split page with an InsertPage
-                    if (page.number == (currentPage as ReaderPage).number) {
+                    if (page.chapter != (currentPage as ReaderPage).chapter) {
+                        page.index == 0
+                    } else if (page.number == (currentPage as ReaderPage).number) {
+                        // if both pages have the same number, it's a split page with an InsertPage;
                         // the InsertPage is always the second in the reading direction
                         page is InsertPage
                     } else {

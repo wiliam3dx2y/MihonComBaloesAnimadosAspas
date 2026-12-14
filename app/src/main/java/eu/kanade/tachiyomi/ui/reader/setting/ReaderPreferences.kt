@@ -41,6 +41,17 @@ class ReaderPreferences(
 
     val showPageNumber: Preference<Boolean> = preferenceStore.getBoolean("pref_show_page_number_key", true)
 
+    val bubbleReading: Preference<Boolean> = preferenceStore.getBoolean("pref_bubble_reading", false)
+
+    /** How much a bubble is enlarged, in percent. */
+    val bubbleZoom: Preference<Int> = preferenceStore.getInt("pref_bubble_zoom", 250)
+
+    val bubbleFitShape: Preference<Boolean> = preferenceStore.getBoolean("pref_bubble_fit_shape", true)
+
+    val bubbleNavMenu: Preference<Boolean> = preferenceStore.getBoolean("pref_bubble_nav_menu", true)
+
+    val bubbleShowNumbers: Preference<Boolean> = preferenceStore.getBoolean("pref_bubble_show_numbers", false)
+
     val verticalNavigator: Preference<Set<ReadingMode>> = preferenceStore.getEnumSet(
         "pref_vertical_navigator",
         emptySet(),

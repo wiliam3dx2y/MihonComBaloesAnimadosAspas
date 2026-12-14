@@ -12,6 +12,7 @@ import android.util.AttributeSet
 import android.view.GestureDetector
 import android.view.MotionEvent
 import android.view.View
+import android.view.ViewConfiguration
 import android.view.ViewGroup.LayoutParams.MATCH_PARENT
 import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
 import android.widget.FrameLayout
@@ -40,10 +41,26 @@ import com.github.chrisbanes.photoview.PhotoView
 import eu.kanade.tachiyomi.data.coil.ImageDecoder
 import eu.kanade.tachiyomi.data.coil.cropBorders
 import eu.kanade.tachiyomi.data.coil.webtoonStrips
+import eu.kanade.tachiyomi.ui.reader.viewer.bubble.BubbleBox
+import eu.kanade.tachiyomi.ui.reader.viewer.bubble.BubbleDetector
+import eu.kanade.tachiyomi.ui.reader.viewer.bubble.BubbleEditStore
+import eu.kanade.tachiyomi.ui.reader.viewer.bubble.BubbleEditTool
+import eu.kanade.tachiyomi.ui.reader.viewer.bubble.BubbleMagnifierView
+import eu.kanade.tachiyomi.ui.reader.viewer.bubble.BubbleOverlayView
+import eu.kanade.tachiyomi.ui.reader.viewer.bubble.BubbleUiState
 import eu.kanade.tachiyomi.ui.reader.viewer.webtoon.WebtoonStripImageView
 import eu.kanade.tachiyomi.util.system.animatorDurationScale
 import eu.kanade.tachiyomi.util.view.isVisibleOnScreen
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.MainScope
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import logcat.LogPriority
 import okio.BufferedSource
+import tachiyomi.core.common.util.system.logcat
+import kotlin.math.abs
 
 /**
  * A wrapper view for showing page image.
@@ -89,6 +106,73 @@ open class ReaderPageImageView @JvmOverloads constructor(
 
     private var stripRequest: Disposable? = null
 
+    /** Whether to keep what bubble reading needs of each image; set before the image is. */
+    var bubbleReading = false
+
+    /** Whether bubbles are read from the right, which is how manga is; set before the image is. */
+    var bubbleRightToLeft = false
+
+    /** Identifies the chapter and page so manual bubble edits can be saved and reloaded. */
+    var bubbleChapterId: Long = -1L
+    var bubblePageKey: String? = null
+
+    /** Supplies the configured bubble zoom multiplier when auto-selecting a bubble on page entry. */
+    var bubbleZoomProvider: (() -> Float)? = null
+
+    /** Supplies whether the bubble magnifier should clip to the bubble shape on page entry. */
+    var bubbleFitShapeProvider: (() -> Boolean)? = null
+
+    /** Whether the numbered boxes overlay is shown in reading mode (without entering edit mode). */
+    var showBubbleNumbers: Boolean = false
+        set(value) {
+            if (field == value) return
+            field = value
+            syncBubbleOverlay()
+        }
+
+    /** Called whenever this page's bubble selection, visibility, or editing state changes. */
+    var onBubbleStateChanged: (() -> Unit)? = null
+
+    private var bubbleOverlay: BubbleOverlayView? = null
+
+    private var bubbleMagnifier: BubbleMagnifierView? = null
+
+    private var bubbleIndex = NO_BUBBLE
+
+    /** The bubbles of the page in reading order, once found or loaded from saved edits. */
+    private var bubbles: List<BubbleBox>? = null
+
+    /** The original automatic detections for this page, kept so the user can restore them. */
+    private var detectedBubbles: List<BubbleBox>? = null
+
+    /** Raw image bytes kept while this holder is alive so auto-detection can be re-run on reset. */
+    private var pageImageBytes: ByteArray? = null
+
+    private var hasCustomBubbleEdits = false
+
+    private var isDetectingBubbles = false
+
+    private var isEditingBubbles = false
+    private var editTool = BubbleEditTool.REORDER
+    private var editDraft: MutableList<BubbleBox> = mutableListOf()
+    private var editReorderSelection: MutableList<Int> = mutableListOf()
+    private val editUndoStack: ArrayDeque<EditSnapshot> = ArrayDeque()
+    private var wasMagnifierVisibleBeforeEdit = false
+
+    private val bubbleScope = MainScope()
+
+    private var detectionJob: Job? = null
+
+    private var showJob: Job? = null
+
+    private var isPageActive = false
+
+    private var pendingInitialBubble: InitialBubble? = null
+
+    private var waitingForLayout = false
+
+    private var doubleTapTargetScale = 0f
+
     private var config: Config? = null
 
     var onImageLoaded: (() -> Unit)? = null
@@ -105,6 +189,8 @@ open class ReaderPageImageView @JvmOverloads constructor(
     open fun onImageLoaded() {
         onImageLoaded?.invoke()
         background = pageBackground
+        syncBubbleOverlay()
+        tryShowPendingInitialBubble()
     }
 
     @CallSuper
@@ -114,6 +200,8 @@ open class ReaderPageImageView @JvmOverloads constructor(
 
     @CallSuper
     open fun onScaleChanged(newScale: Float) {
+        dismissMagnifier()
+        bubbleOverlay?.refresh()
         onScaleChanged?.invoke(newScale)
     }
 
@@ -148,7 +236,485 @@ open class ReaderPageImageView @JvmOverloads constructor(
         }
     }
 
+    /**
+     * Magnifies the bubble [step] places after the one shown, or before it for a negative [step], [zoom] times
+     * larger, and returns true. With none that way, the magnifier is hidden and this returns false. See
+     * [BubbleMagnifierView.show] for [fitShape].
+     */
+    fun moveBubble(step: Int, zoom: Float, fitShape: Boolean): Boolean {
+        if (isEditingBubbles) return true
+        val view = pageView as? SubsamplingScaleImageView ?: return false
+        val magnifier = bubbleMagnifier ?: return false
+        val bubbles = bubbles ?: return false
+        if (!view.isReady) return false
+
+        pendingInitialBubble = null
+        val next = bubbleIndex + step
+        if (next !in bubbles.indices) {
+            hideBubble()
+            return false
+        }
+        bubbleIndex = next
+        syncBubbleOverlay()
+        showBubble(view, magnifier, bubbles[next], zoom, fitShape)
+        notifyBubbleStateChanged()
+        return true
+    }
+
+    /** Jumps directly to bubble [index] (0-based) on this page and magnifies it. */
+    fun selectBubble(index: Int, zoom: Float, fitShape: Boolean): Boolean {
+        if (isEditingBubbles) return false
+        val view = pageView as? SubsamplingScaleImageView ?: return false
+        val magnifier = bubbleMagnifier ?: return false
+        val list = bubbles ?: return false
+        if (!view.isReady || index !in list.indices) return false
+
+        pendingInitialBubble = null
+        bubbleIndex = index
+        syncBubbleOverlay()
+        showBubble(view, magnifier, list[index], zoom, fitShape)
+        notifyBubbleStateChanged()
+        return true
+    }
+
+    /**
+     * When the numbered boxes overlay is visible (outside edit mode), selects the bubble at view coordinates
+     * [viewX], [viewY] and returns true if one was hit.
+     */
+    fun selectBubbleAt(viewX: Float, viewY: Float, zoom: Float, fitShape: Boolean): Boolean {
+        if (!bubbleReading || !showBubbleNumbers || isEditingBubbles) return false
+        val hit = bubbleOverlay?.findBubbleAt(viewX, viewY) ?: -1
+        if (hit < 0) return false
+        return selectBubble(hit, zoom, fitShape)
+    }
+
+    /**
+     * Hides the magnified bubble, keeping it chosen, or shows it again, and returns true. Returns false when no
+     * bubble is chosen.
+     */
+    fun toggleBubble(zoom: Float, fitShape: Boolean): Boolean {
+        if (isEditingBubbles) return false
+        val view = pageView as? SubsamplingScaleImageView ?: return false
+        val magnifier = bubbleMagnifier ?: return false
+        val list = bubbles ?: return false
+        if (list.isEmpty()) return false
+
+        val index = if (bubbleIndex in list.indices) bubbleIndex else 0
+        val bubble = list[index]
+
+        if (magnifier.isVisible || showJob?.isActive == true) {
+            showJob?.cancel()
+            magnifier.hide()
+            notifyBubbleStateChanged()
+        } else {
+            bubbleIndex = index
+            syncBubbleOverlay()
+            showBubble(view, magnifier, bubble, zoom, fitShape)
+            notifyBubbleStateChanged()
+        }
+        return true
+    }
+
+    /** Hides the magnified bubble visually while keeping the selected bubble index. */
+    private fun dismissMagnifier() {
+        val wasVisible = bubbleMagnifier?.isVisible == true || showJob?.isActive == true
+        showJob?.cancel()
+        bubbleMagnifier?.hide()
+        if (wasVisible) {
+            notifyBubbleStateChanged()
+        }
+    }
+
+    fun hideBubble() {
+        isPageActive = false
+        pendingInitialBubble = null
+        if (isEditingBubbles) {
+            isEditingBubbles = false
+            editDraft.clear()
+            editReorderSelection.clear()
+            editUndoStack.clear()
+        }
+        showJob?.cancel()
+        bubbleIndex = NO_BUBBLE
+        bubbleMagnifier?.hide()
+        syncBubbleOverlay()
+        notifyBubbleStateChanged()
+    }
+
+    fun bubbleUiState(): BubbleUiState {
+        val list = if (isEditingBubbles) editDraft else (bubbles ?: emptyList())
+        return BubbleUiState(
+            currentIndex = if (bubbleIndex in list.indices) bubbleIndex else -1,
+            totalCount = list.size,
+            magnifierVisible = !isEditingBubbles && (bubbleMagnifier?.isVisible == true || showJob?.isActive == true),
+            isEditing = isEditingBubbles,
+            editTool = editTool,
+            editCanUndo = editUndoStack.isNotEmpty(),
+            editReorderCount = editReorderSelection.size,
+            hasCustomEdits = hasCustomBubbleEdits,
+            isDetecting = isDetectingBubbles,
+        )
+    }
+
+    fun startBubbleEditing(): Boolean {
+        if (!bubbleReading || isDetectingBubbles) return false
+        val view = pageView as? SubsamplingScaleImageView ?: return false
+        if (!view.isReady) return false
+
+        wasMagnifierVisibleBeforeEdit = bubbleMagnifier?.isVisible == true || showJob?.isActive == true
+        showJob?.cancel()
+        bubbleMagnifier?.hide()
+
+        isEditingBubbles = true
+        editTool = BubbleEditTool.REORDER
+        editDraft = (bubbles ?: emptyList()).toMutableList()
+        editReorderSelection = mutableListOf()
+        editUndoStack.clear()
+        syncBubbleOverlay()
+        notifyBubbleStateChanged()
+        return true
+    }
+
+    fun setBubbleEditTool(tool: BubbleEditTool) {
+        if (!isEditingBubbles || editTool == tool) return
+        if (editTool == BubbleEditTool.REORDER && editReorderSelection.isNotEmpty()) {
+            pushUndoSnapshot()
+            editDraft = applyReorder(editDraft, editReorderSelection).toMutableList()
+            editReorderSelection.clear()
+        }
+        editTool = tool
+        syncBubbleOverlay()
+        notifyBubbleStateChanged()
+    }
+
+    fun undoBubbleEdit() {
+        if (!isEditingBubbles || editUndoStack.isEmpty()) return
+        val snap = editUndoStack.removeLast()
+        editDraft = snap.boxes.toMutableList()
+        editReorderSelection = snap.reorder.toMutableList()
+        syncBubbleOverlay()
+        notifyBubbleStateChanged()
+    }
+
+    fun resetBubblesToAuto() {
+        if (!isEditingBubbles) return
+        val cachedAuto = detectedBubbles
+        if (cachedAuto != null) {
+            pushUndoSnapshot()
+            editDraft = cachedAuto.toMutableList()
+            editReorderSelection.clear()
+            syncBubbleOverlay()
+            notifyBubbleStateChanged()
+            return
+        }
+        val bytes = pageImageBytes ?: return
+        isDetectingBubbles = true
+        notifyBubbleStateChanged()
+        bubbleScope.launch {
+            val auto = try {
+                withContext(Dispatchers.Default) {
+                    BubbleDetector.detect(context, bytes, bubbleRightToLeft)
+                }
+            } catch (e: Throwable) {
+                logcat(LogPriority.ERROR, e)
+                emptyList()
+            }
+            detectedBubbles = auto
+            isDetectingBubbles = false
+            if (isEditingBubbles) {
+                pushUndoSnapshot()
+                editDraft = auto.toMutableList()
+                editReorderSelection.clear()
+            }
+            syncBubbleOverlay()
+            notifyBubbleStateChanged()
+        }
+    }
+
+    fun saveBubbleEdits(zoom: Float, fitShape: Boolean) {
+        if (!isEditingBubbles) return
+        val finalBoxes = applyReorder(editDraft, editReorderSelection)
+        bubbles = finalBoxes
+        isEditingBubbles = false
+        editDraft.clear()
+        editReorderSelection.clear()
+        editUndoStack.clear()
+
+        val matchesAuto = detectedBubbles != null && finalBoxes == detectedBubbles
+        hasCustomBubbleEdits = !matchesAuto
+
+        val chapterId = bubbleChapterId
+        val pageKey = bubblePageKey
+        if (chapterId > 0L && pageKey != null) {
+            bubbleScope.launch {
+                if (matchesAuto) {
+                    BubbleEditStore.clear(context, chapterId, pageKey)
+                } else {
+                    BubbleEditStore.save(context, chapterId, pageKey, finalBoxes)
+                }
+            }
+        }
+
+        val view = pageView as? SubsamplingScaleImageView
+        val magnifier = bubbleMagnifier
+        if (finalBoxes.isNotEmpty() && view != null && magnifier != null && view.isReady) {
+            bubbleIndex = 0
+            syncBubbleOverlay()
+            showBubble(view, magnifier, finalBoxes[0], zoom, fitShape)
+        } else {
+            bubbleIndex = NO_BUBBLE
+            magnifier?.hide()
+            syncBubbleOverlay()
+        }
+        notifyBubbleStateChanged()
+    }
+
+    fun cancelBubbleEditing(zoom: Float, fitShape: Boolean) {
+        if (!isEditingBubbles) return
+        isEditingBubbles = false
+        editDraft.clear()
+        editReorderSelection.clear()
+        editUndoStack.clear()
+        syncBubbleOverlay()
+
+        val view = pageView as? SubsamplingScaleImageView
+        val magnifier = bubbleMagnifier
+        val bubble = bubbles?.getOrNull(bubbleIndex)
+        if (wasMagnifierVisibleBeforeEdit && view != null && magnifier != null && bubble != null && view.isReady) {
+            showBubble(view, magnifier, bubble, zoom, fitShape)
+        }
+        notifyBubbleStateChanged()
+    }
+
+    private fun handleEditTapBubble(index: Int) {
+        if (!isEditingBubbles || index !in editDraft.indices) return
+        when (editTool) {
+            BubbleEditTool.REORDER -> {
+                pushUndoSnapshot()
+                val existingPos = editReorderSelection.indexOf(index)
+                if (existingPos >= 0) {
+                    editReorderSelection.removeAt(existingPos)
+                } else {
+                    editReorderSelection.add(index)
+                }
+            }
+            BubbleEditTool.DELETE -> {
+                pushUndoSnapshot()
+                editDraft.removeAt(index)
+                editReorderSelection.clear()
+            }
+            BubbleEditTool.ADD -> return
+        }
+        syncBubbleOverlay()
+        notifyBubbleStateChanged()
+    }
+
+    private fun handleEditAddBubble(box: BubbleBox) {
+        if (!isEditingBubbles || editTool != BubbleEditTool.ADD) return
+        pushUndoSnapshot()
+        editDraft.add(box)
+        syncBubbleOverlay()
+        notifyBubbleStateChanged()
+    }
+
+    private fun pushUndoSnapshot() {
+        editUndoStack.addLast(EditSnapshot(editDraft.toList(), editReorderSelection.toList()))
+    }
+
+    private fun applyReorder(boxes: List<BubbleBox>, order: List<Int>): List<BubbleBox> {
+        if (order.isEmpty()) return boxes.toList()
+        val picked = order.filter { it in boxes.indices }
+        val pickedSet = picked.toHashSet()
+        val result = ArrayList<BubbleBox>(boxes.size)
+        for (idx in picked) {
+            result.add(boxes[idx])
+        }
+        for (i in boxes.indices) {
+            if (i !in pickedSet) {
+                result.add(boxes[i])
+            }
+        }
+        return result
+    }
+
+    private fun syncBubbleOverlay() {
+        val overlay = bubbleOverlay ?: return
+        val view = pageView as? SubsamplingScaleImageView
+        val visible = bubbleReading && view != null && (isEditingBubbles || showBubbleNumbers)
+        val displayBoxes = if (isEditingBubbles) editDraft else (bubbles ?: emptyList())
+        overlay.update(
+            pageView = view,
+            boxes = displayBoxes,
+            selectedIndex = bubbleIndex,
+            visible = visible,
+            isEditing = isEditingBubbles,
+            editTool = editTool,
+            reorderSelection = editReorderSelection,
+        )
+    }
+
+    private fun notifyBubbleStateChanged() {
+        onBubbleStateChanged?.invoke()
+    }
+
+    fun consumeDeferredDoubleTap(): Boolean {
+        return (pageView as? BubbleAwareScaleImageView)?.consumeDeferredDoubleTap() == true
+    }
+
+    /** Runs the same zoom animation as a double tap on [SubsamplingScaleImageView], focused at [x], [y]. */
+    fun doubleTapZoom(x: Float, y: Float) {
+        val view = pageView as? SubsamplingScaleImageView ?: return
+        if (!view.isReady) return
+        val sCenter = view.viewToSourceCoord(x, y) ?: return
+        val doubleTapScale = minOf(
+            view.maxScale,
+            doubleTapTargetScale.takeIf { it > 0f } ?: (view.minScale * 2f),
+        )
+        val zoomIn = view.scale <= doubleTapScale * 0.9f || view.scale == view.minScale
+        val targetScale = if (zoomIn) doubleTapScale else view.minScale
+        val duration = (config?.zoomDuration ?: 500).getSystemScaledDuration().toLong()
+        view.animateScaleAndCenter(targetScale, sCenter)
+            ?.withDuration(duration)
+            ?.withEasing(EASE_IN_OUT_QUAD)
+            ?.withInterruptible(false)
+            ?.start()
+    }
+
+    private fun shouldDeferDoubleTap(): Boolean {
+        return bubbleReading && !isEditingBubbles && bubbles?.getOrNull(bubbleIndex) != null
+    }
+
+    private fun tryShowPendingInitialBubble() {
+        val target = pendingInitialBubble ?: return
+        if (!isPageActive || !bubbleReading || isEditingBubbles) {
+            pendingInitialBubble = null
+            return
+        }
+        val view = pageView as? SubsamplingScaleImageView ?: return
+        val magnifier = bubbleMagnifier ?: return
+        val list = bubbles ?: return
+        if (!view.isReady) return
+
+        if (view.width == 0 || view.height == 0 || magnifier.width == 0 || magnifier.height == 0) {
+            if (!waitingForLayout) {
+                waitingForLayout = true
+                post {
+                    waitingForLayout = false
+                    tryShowPendingInitialBubble()
+                }
+            }
+            return
+        }
+
+        pendingInitialBubble = null
+        if (list.isEmpty()) {
+            bubbleIndex = NO_BUBBLE
+            magnifier.hide()
+            syncBubbleOverlay()
+            notifyBubbleStateChanged()
+            return
+        }
+
+        val index = when (target) {
+            InitialBubble.FIRST -> 0
+            InitialBubble.LAST -> list.lastIndex
+        }
+        bubbleIndex = index
+        syncBubbleOverlay()
+        val zoom = bubbleZoomProvider?.invoke() ?: DEFAULT_BUBBLE_ZOOM
+        val fitShape = bubbleFitShapeProvider?.invoke() ?: true
+        showBubble(view, magnifier, list[index], zoom, fitShape)
+        notifyBubbleStateChanged()
+    }
+
+    private fun showBubble(
+        view: SubsamplingScaleImageView,
+        magnifier: BubbleMagnifierView,
+        bubble: BubbleBox,
+        zoom: Float,
+        fitShape: Boolean,
+    ) {
+        showJob?.cancel()
+        showJob = bubbleScope.launch {
+            try {
+                magnifier.show(view, RectF(bubble.left, bubble.top, bubble.right, bubble.bottom), zoom, fitShape)
+            } catch (e: Exception) {
+                logcat(LogPriority.ERROR, e)
+            } finally {
+                notifyBubbleStateChanged()
+            }
+        }
+    }
+
+    private fun prepareBubbleMagnifier(imageBytes: ByteArray) {
+        val overlay = bubbleOverlay ?: BubbleOverlayView(context).also {
+            it.onEditTapBubble = ::handleEditTapBubble
+            it.onEditAddBubble = ::handleEditAddBubble
+            addView(it, MATCH_PARENT, MATCH_PARENT)
+            bubbleOverlay = it
+        }
+        val magnifier = bubbleMagnifier ?: BubbleMagnifierView(context).also {
+            addView(it, MATCH_PARENT, MATCH_PARENT)
+            bubbleMagnifier = it
+        }
+        overlay.bringToFront()
+        magnifier.bringToFront()
+        magnifier.setImage(imageBytes)
+        pageImageBytes = imageBytes
+        bubbleIndex = NO_BUBBLE
+        detectedBubbles = null
+        hasCustomBubbleEdits = false
+
+        bubbles = null
+        isDetectingBubbles = true
+        syncBubbleOverlay()
+        notifyBubbleStateChanged()
+
+        detectionJob?.cancel()
+        detectionJob = bubbleScope.launch {
+            val chapterId = bubbleChapterId
+            val pageKey = bubblePageKey
+            val saved = if (chapterId > 0L && pageKey != null) {
+                BubbleEditStore.load(context, chapterId, pageKey)
+            } else {
+                null
+            }
+            if (saved != null) {
+                bubbles = saved
+                hasCustomBubbleEdits = true
+            } else {
+                val detected = try {
+                    withContext(Dispatchers.Default) {
+                        BubbleDetector.detect(context, imageBytes, bubbleRightToLeft)
+                    }
+                } catch (e: Throwable) {
+                    logcat(LogPriority.ERROR, e)
+                    emptyList()
+                }
+                detectedBubbles = detected
+                bubbles = detected
+                hasCustomBubbleEdits = false
+            }
+            isDetectingBubbles = false
+            syncBubbleOverlay()
+            tryShowPendingInitialBubble()
+            notifyBubbleStateChanged()
+        }
+    }
+
+    override fun onDetachedFromWindow() {
+        super.onDetachedFromWindow()
+        bubbleScope.cancel()
+    }
+
     open fun onPageSelected(forward: Boolean) {
+        isPageActive = true
+        if (bubbleReading) {
+            pendingInitialBubble = if (forward) InitialBubble.FIRST else InitialBubble.LAST
+            syncBubbleOverlay()
+            tryShowPendingInitialBubble()
+            notifyBubbleStateChanged()
+        }
         with(pageView as? SubsamplingScaleImageView) {
             if (this == null) return
             if (isReady) {
@@ -163,7 +729,7 @@ open class ReaderPageImageView @JvmOverloads constructor(
                         }
 
                         override fun onImageLoadError(e: Exception) {
-                            onImageLoadError(e)
+                            this@ReaderPageImageView.onImageLoadError(e)
                         }
                     },
                 )
@@ -289,10 +855,10 @@ open class ReaderPageImageView @JvmOverloads constructor(
     }
 
     private fun prepareNonAnimatedImageView() {
-        if (pageView is SubsamplingScaleImageView) return
+        if (pageView is BubbleAwareScaleImageView) return
         removeView(pageView)
 
-        pageView = SubsamplingScaleImageView(context).apply {
+        pageView = BubbleAwareScaleImageView(context).apply {
             setDoubleTapZoomStyle(SubsamplingScaleImageView.ZOOM_FOCUS_CENTER)
             setPanLimit(SubsamplingScaleImageView.PAN_LIMIT_INSIDE)
             setMinimumTileDpi(180)
@@ -303,20 +869,24 @@ open class ReaderPageImageView @JvmOverloads constructor(
                     }
 
                     override fun onCenterChanged(newCenter: PointF?, origin: Int) {
-                        // Not used
+                        dismissMagnifier()
+                        bubbleOverlay?.refresh()
                     }
                 },
             )
             setOnClickListener { this@ReaderPageImageView.onViewClicked() }
         }
         addView(pageView, MATCH_PARENT, MATCH_PARENT)
+        bubbleOverlay?.bringToFront()
+        bubbleMagnifier?.bringToFront()
         applyPageColorFilter()
     }
 
     private fun SubsamplingScaleImageView.setupZoom(config: Config?) {
         // 5x zoom
         maxScale = scale * MAX_ZOOM_SCALE
-        setDoubleTapZoomScale(scale * 2)
+        doubleTapTargetScale = scale * 2
+        setDoubleTapZoomScale(doubleTapTargetScale)
 
         when (config?.zoomStartPosition) {
             ZoomStartPosition.LEFT -> setScaleAndCenter(scale, PointF(0F, 0F))
@@ -355,6 +925,8 @@ open class ReaderPageImageView @JvmOverloads constructor(
                 isVisible = true
             }
             is BufferedSource -> {
+                // Read ahead of the view, which consumes the source
+                if (bubbleReading) prepareBubbleMagnifier(data.peek().readByteArray())
                 setImage(ImageSource.inputStream(data.inputStream()))
                 isVisible = true
             }
@@ -502,6 +1074,82 @@ open class ReaderPageImageView @JvmOverloads constructor(
         CENTER,
         RIGHT,
     }
+
+    private enum class InitialBubble {
+        FIRST,
+        LAST,
+    }
+
+    private data class EditSnapshot(
+        val boxes: List<BubbleBox>,
+        val reorder: List<Int>,
+    )
+
+    /**
+     * Keeps pinch-zoom and pan always enabled, but suppresses the built-in double-tap trigger on a quick second
+     * single-finger tap while a speech bubble is active so [Pager] can distinguish a double tap (page zoom) from a
+     * triple tap (hide/show bubble magnifier).
+     */
+    private inner class BubbleAwareScaleImageView(context: Context) : SubsamplingScaleImageView(context) {
+        private val doubleTapTimeout = ViewConfiguration.getDoubleTapTimeout().toLong()
+        private val touchSlop = ViewConfiguration.get(context).scaledTouchSlop
+        private var lastTapUpTime = 0L
+        private var downX = 0f
+        private var downY = 0f
+        private var moved = false
+        private var deferredDoubleTap = false
+
+        fun consumeDeferredDoubleTap(): Boolean {
+            val result = deferredDoubleTap
+            deferredDoubleTap = false
+            return result
+        }
+
+        override fun onTouchEvent(event: MotionEvent): Boolean {
+            when (event.actionMasked) {
+                MotionEvent.ACTION_DOWN -> {
+                    downX = event.x
+                    downY = event.y
+                    moved = false
+                    deferredDoubleTap = false
+                    if (
+                        event.pointerCount == 1 &&
+                        shouldDeferDoubleTap() &&
+                        lastTapUpTime != 0L &&
+                        event.eventTime - lastTapUpTime <= doubleTapTimeout + 50L
+                    ) {
+                        deferredDoubleTap = true
+                        isZoomEnabled = false
+                        return try {
+                            super.onTouchEvent(event)
+                        } finally {
+                            isZoomEnabled = true
+                        }
+                    }
+                }
+                MotionEvent.ACTION_MOVE -> {
+                    if (abs(event.x - downX) > touchSlop || abs(event.y - downY) > touchSlop) {
+                        moved = true
+                    }
+                }
+                MotionEvent.ACTION_POINTER_DOWN, MotionEvent.ACTION_CANCEL -> {
+                    moved = true
+                    deferredDoubleTap = false
+                }
+                MotionEvent.ACTION_UP -> {
+                    if (!moved) {
+                        lastTapUpTime = event.eventTime
+                    } else {
+                        lastTapUpTime = 0L
+                        deferredDoubleTap = false
+                    }
+                }
+            }
+            return super.onTouchEvent(event)
+        }
+    }
 }
 
 private const val MAX_ZOOM_SCALE = 5F
+private const val NO_BUBBLE = -1
+private const val DEFAULT_BUBBLE_ZOOM = 2.5F

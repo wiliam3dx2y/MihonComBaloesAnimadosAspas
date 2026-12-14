@@ -27,11 +27,19 @@ import eu.kanade.tachiyomi.ui.reader.viewer.LocalPageColorFilter
 import eu.kanade.tachiyomi.ui.reader.viewer.PagedSettings
 import eu.kanade.tachiyomi.ui.reader.viewer.ReaderPageImageView.ZoomStartPosition
 import eu.kanade.tachiyomi.ui.reader.viewer.Viewer
+import eu.kanade.tachiyomi.ui.reader.viewer.bubble.BubbleEditTool
+import eu.kanade.tachiyomi.ui.reader.viewer.bubble.BubbleUiState
 import eu.kanade.tachiyomi.ui.reader.viewer.collectChanges
 import eu.kanade.tachiyomi.ui.reader.viewer.mouseWheelInput
 import eu.kanade.tachiyomi.ui.reader.viewer.position
 import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.launchIn
+import kotlinx.coroutines.flow.onEach
 import mihon.app.di.appGraph
 import tachiyomi.core.common.util.system.logcat
 import kotlin.math.min
@@ -89,8 +97,17 @@ abstract class PagerViewer(val activity: ReaderActivity) : Viewer {
      */
     private val adapter = PagerViewerAdapter(this, pagerItems)
 
+    var lastPageForward = true
+        private set
+
+    private val _bubbleUiState = MutableStateFlow(BubbleUiState())
+    val bubbleUiState: StateFlow<BubbleUiState> = _bubbleUiState.asStateFlow()
+
     private val tracker = PagerPageTracker(activity, pagerItems, ::setChaptersInternal) { page, forward ->
-        getPageHolder(page)?.onPageSelected(forward)
+        lastPageForward = forward
+        val holder = getPageHolder(page)
+        holder?.onPageSelected(forward)
+        refreshBubbleUiState(holder)
     }
 
     private val pagerListener = object : ViewPager.SimpleOnPageChangeListener() {
@@ -98,7 +115,9 @@ abstract class PagerViewer(val activity: ReaderActivity) : Viewer {
             if (!activity.isScrollingThroughPages) {
                 activity.hideMenu()
             }
+            pager.children.filterIsInstance<PagerPageHolder>().forEach { it.hideBubble() }
             tracker.onPageChange(position)
+            refreshBubbleUiState(currentHolder())
         }
 
         override fun onPageScrollStateChanged(state: Int) {
@@ -116,16 +135,37 @@ abstract class PagerViewer(val activity: ReaderActivity) : Viewer {
         pager.adapter = adapter
         pager.addOnPageChangeListener(pagerListener)
         pager.tapListener = { event ->
-            val viewPosition = IntArray(2)
-            pager.getLocationOnScreen(viewPosition)
-            val viewPositionRelativeToWindow = IntArray(2)
-            pager.getLocationInWindow(viewPositionRelativeToWindow)
-            val pos = Offset(
-                (event.rawX - viewPosition[0] + viewPositionRelativeToWindow[0]) / pager.width,
-                (event.rawY - viewPosition[1] + viewPositionRelativeToWindow[1]) / pager.height,
-            )
-            activity.onViewerTap(pos)
+            val holder = currentHolder()
+            val selectedByNumber = holder != null && bubbleReading && bubbleShowNumbers &&
+                holder.selectBubbleAt(
+                    viewX = event.x + pager.scrollX - holder.left,
+                    viewY = event.y + pager.scrollY - holder.top,
+                    zoom = bubbleZoom,
+                    fitShape = bubbleFitShape,
+                )
+            if (!selectedByNumber) {
+                val viewPosition = IntArray(2)
+                pager.getLocationOnScreen(viewPosition)
+                val viewPositionRelativeToWindow = IntArray(2)
+                pager.getLocationInWindow(viewPositionRelativeToWindow)
+                val pos = Offset(
+                    (event.rawX - viewPosition[0] + viewPositionRelativeToWindow[0]) / pager.width,
+                    (event.rawY - viewPosition[1] + viewPositionRelativeToWindow[1]) / pager.height,
+                )
+                activity.onViewerTap(pos)
+            }
         }
+        pager.doubleTapListener = { ev ->
+            val holder = currentHolder()
+            if (holder != null) {
+                holder.doubleTapZoom(
+                    x = ev.x + pager.scrollX - holder.left,
+                    y = ev.y + pager.scrollY - holder.top,
+                )
+            }
+        }
+        pager.tripleTapListener = { toggleBubble() }
+        pager.consumeDeferredDoubleTap = { currentHolder()?.consumeDeferredDoubleTap() == true }
         pager.longTapListener = f@{
             if (activity.viewModel.state.value.menuVisible || general.longTapEnabled) {
                 val item = adapter.items.getOrNull(pager.currentItem)
@@ -155,6 +195,19 @@ abstract class PagerViewer(val activity: ReaderActivity) : Viewer {
                 refreshAdapter()
             }
         }
+        settingsViewModel.preferences.bubbleShowNumbers.changes()
+            .drop(1)
+            .onEach { show ->
+                pager.children.filterIsInstance<PagerPageHolder>().forEach { it.showBubbleNumbers = show }
+            }
+            .launchIn(scope)
+        settingsViewModel.preferences.bubbleReading.changes()
+            .drop(1)
+            .onEach {
+                refreshAdapter()
+                refreshBubbleUiState(currentHolder())
+            }
+            .launchIn(scope)
     }
 
     override fun destroy() {
@@ -257,9 +310,96 @@ abstract class PagerViewer(val activity: ReaderActivity) : Viewer {
      */
     protected open val isReversed = false
 
-    override fun moveForward() = if (isReversed) moveLeft() else moveRight()
+    override fun moveForward() {
+        if (moveBubble(1)) return
+        if (isReversed) moveLeft() else moveRight()
+    }
 
-    override fun moveBackward() = if (isReversed) moveRight() else moveLeft()
+    override fun moveBackward() {
+        if (moveBubble(-1)) return
+        if (isReversed) moveRight() else moveLeft()
+    }
+
+    /** Whether pages are read bubble by bubble, which a holder made later needs to know. */
+    val bubbleReading: Boolean
+        get() = settingsViewModel.preferences.bubbleReading.get()
+
+    /**
+     * Magnifies the bubble [step] places on the current page, if bubble reading is on. False when there is none
+     * that way, so the move goes on to the next page.
+     */
+    private fun moveBubble(step: Int): Boolean {
+        if (!bubbleReading) return false
+        val holder = currentHolder() ?: return false
+        return holder.moveBubble(step, bubbleZoom, bubbleFitShape)
+    }
+
+    /** Hides the magnified bubble, to see the page under it, or shows it again. */
+    fun toggleBubble() {
+        if (!bubbleReading) return
+        val _ = currentHolder()?.toggleBubble(bubbleZoom, bubbleFitShape)
+    }
+
+    /** Jumps directly to bubble [index] (0-based) on the current page. */
+    fun selectBubble(index: Int) {
+        if (!bubbleReading) return
+        val _ = currentHolder()?.selectBubble(index, bubbleZoom, bubbleFitShape)
+    }
+
+    fun toggleShowBubbleNumbers() {
+        val pref = settingsViewModel.preferences.bubbleShowNumbers
+        pref.set(!pref.get())
+    }
+
+    fun startBubbleEditing() {
+        if (!bubbleReading) return
+        val _ = currentHolder()?.startBubbleEditing()
+    }
+
+    fun setBubbleEditTool(tool: BubbleEditTool) {
+        currentHolder()?.setBubbleEditTool(tool)
+    }
+
+    fun undoBubbleEdit() {
+        currentHolder()?.undoBubbleEdit()
+    }
+
+    fun resetBubblesToAuto() {
+        currentHolder()?.resetBubblesToAuto()
+    }
+
+    fun saveBubbleEdits() {
+        currentHolder()?.saveBubbleEdits(bubbleZoom, bubbleFitShape)
+    }
+
+    fun cancelBubbleEditing() {
+        currentHolder()?.cancelBubbleEditing(bubbleZoom, bubbleFitShape)
+    }
+
+    fun onHolderBubbleStateChanged(holder: PagerPageHolder) {
+        if (holder == currentHolder()) {
+            refreshBubbleUiState(holder)
+        }
+    }
+
+    private fun refreshBubbleUiState(holder: PagerPageHolder?) {
+        val state = if (bubbleReading && holder != null) holder.bubbleUiState() else BubbleUiState()
+        _bubbleUiState.value = state
+        pager.setGestureDetectorEnabled(!state.isEditing)
+    }
+
+    val bubbleZoom: Float
+        get() = settingsViewModel.preferences.bubbleZoom.get() / 100f
+
+    val bubbleFitShape: Boolean
+        get() = settingsViewModel.preferences.bubbleFitShape.get()
+
+    val bubbleShowNumbers: Boolean
+        get() = settingsViewModel.preferences.bubbleShowNumbers.get()
+
+    fun isCurrentPage(page: ReaderPage): Boolean = tracker.currentPage == page
+
+    private fun currentHolder() = (tracker.currentPage as? ReaderPage)?.let(::getPageHolder)
 
     /**
      * Moves to the page at the right.

@@ -62,6 +62,41 @@ internal fun ColumnScope.GeneralPage(viewModel: ReaderSettingsViewModel) {
         pref = viewModel.preferences.showPageNumber,
     )
 
+    CheckboxItem(
+        label = stringResource(MR.strings.pref_bubble_reading),
+        pref = viewModel.preferences.bubbleReading,
+    )
+
+    val bubbleReading by viewModel.preferences.bubbleReading.collectAsState()
+    if (bubbleReading) {
+        val bubbleZoomPref = viewModel.preferences.bubbleZoom
+        val bubbleZoom by bubbleZoomPref.collectAsState()
+
+        SliderItem(
+            label = stringResource(MR.strings.pref_bubble_zoom),
+            value = bubbleZoom,
+            valueRange = 150..400,
+            steps = 24,
+            valueString = "%.1fx".format(bubbleZoom / 100f),
+            onChange = { bubbleZoomPref.set(it) },
+        )
+
+        CheckboxItem(
+            label = stringResource(MR.strings.pref_bubble_fit_shape),
+            pref = viewModel.preferences.bubbleFitShape,
+        )
+
+        CheckboxItem(
+            label = stringResource(MR.strings.pref_bubble_nav_menu),
+            pref = viewModel.preferences.bubbleNavMenu,
+        )
+
+        CheckboxItem(
+            label = stringResource(MR.strings.pref_bubble_show_numbers),
+            pref = viewModel.preferences.bubbleShowNumbers,
+        )
+    }
+
     val verticalNavigatorModes by viewModel.preferences.verticalNavigator.collectAsState()
 
     SettingsChipRow(MR.strings.pref_vertical_navigator) {

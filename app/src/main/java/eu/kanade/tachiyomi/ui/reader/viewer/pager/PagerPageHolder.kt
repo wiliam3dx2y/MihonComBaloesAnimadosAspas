@@ -3,6 +3,7 @@ package eu.kanade.tachiyomi.ui.reader.viewer.pager
 import android.annotation.SuppressLint
 import android.content.Context
 import eu.kanade.tachiyomi.source.model.Page
+import eu.kanade.tachiyomi.ui.reader.model.InsertPage
 import eu.kanade.tachiyomi.ui.reader.model.ReaderPage
 import eu.kanade.tachiyomi.ui.reader.viewer.ReaderPageErrorView
 import eu.kanade.tachiyomi.ui.reader.viewer.ReaderPageImageView
@@ -56,6 +57,17 @@ class PagerPageHolder(
 
     init {
         pageColorFilter = viewer.pageColorFilter
+        bubbleReading = viewer.bubbleReading
+        bubbleRightToLeft = viewer is R2LPagerViewer
+        bubbleChapterId = page.chapter.chapter.id
+        bubblePageKey = "${page.index}_${if (page is InsertPage) 1 else 0}"
+        bubbleZoomProvider = { viewer.bubbleZoom }
+        bubbleFitShapeProvider = { viewer.bubbleFitShape }
+        showBubbleNumbers = viewer.bubbleShowNumbers
+        onBubbleStateChanged = { viewer.onHolderBubbleStateChanged(this) }
+        if (viewer.isCurrentPage(page)) {
+            onPageSelected(viewer.lastPageForward)
+        }
         loadJob = scope.launch { loadPageAndProcessStatus() }
     }
 
