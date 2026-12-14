@@ -49,6 +49,7 @@ object BubbleLayout {
     private const val CAPTION_SHARE = 0.5f
     private const val MIN_GAP_OF_HEIGHT = 0.004f
     private const val ROW_SHARE = 0.4f
+    private const val STACKED_WIDTH_SHARE = 0.65f
 
     /**
      * Cuts a page into squares of its shorter side along its longer one, each overlapping the one before by half, so
@@ -171,7 +172,15 @@ object BubbleLayout {
         val units = all.filter { box ->
             all.none { other -> other.area > box.area && other.overlapArea(box) / box.area > NESTED_SHARE }
         }
-        return cutAndSort(units, rightToLeft, max(2f, pageHeight * MIN_GAP_OF_HEIGHT))
+        return sortReadingOrder(units, rightToLeft, pageHeight)
+    }
+
+    /**
+     * Sorts [boxes] into reading order: top-right first for manga ([rightToLeft] = true) or top-left first for
+     * western comics/HQs ([rightToLeft] = false).
+     */
+    fun sortReadingOrder(boxes: List<BubbleBox>, rightToLeft: Boolean, pageHeight: Int): List<BubbleBox> {
+        return cutAndSort(boxes, rightToLeft, max(2f, pageHeight * MIN_GAP_OF_HEIGHT))
     }
 
     private fun intersectionOverUnion(a: BubbleBox, b: BubbleBox): Float {
@@ -221,7 +230,10 @@ object BubbleLayout {
         val rows = mutableListOf<MutableList<BubbleBox>>()
         for (box in boxes.sortedBy { it.top }) {
             val lastRow = rows.lastOrNull()
-            if (lastRow != null && lastRow.any { sharedHeight(it, box) > ROW_SHARE }) {
+            val sameRow = lastRow != null &&
+                lastRow.any { sharedHeight(it, box) > ROW_SHARE } &&
+                lastRow.none { sharedWidth(it, box) > STACKED_WIDTH_SHARE }
+            if (sameRow) {
                 lastRow += box
             } else {
                 rows += mutableListOf(box)
@@ -237,6 +249,13 @@ object BubbleLayout {
         val shared = max(0f, min(a.bottom, b.bottom) - max(a.top, b.top))
         val lower = min(a.height, b.height)
         return if (lower > 0f) shared / lower else 0f
+    }
+
+    /** How much of the narrower of the two widths the boxes share, from 0 to 1. */
+    private fun sharedWidth(a: BubbleBox, b: BubbleBox): Float {
+        val shared = max(0f, min(a.right, b.right) - max(a.left, b.left))
+        val narrower = min(a.width, b.width)
+        return if (narrower > 0f) shared / narrower else 0f
     }
 
     /** The middles of the gaps, at least [minGap] wide, between the [spans] that none of them crosses. */

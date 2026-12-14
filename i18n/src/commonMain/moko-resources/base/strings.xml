@@ -433,6 +433,9 @@
     <string name="pref_double_tap_anim_speed">Double tap animation speed</string>
     <string name="pref_show_page_number">Show page number</string>
     <string name="pref_bubble_reading">Read by speech bubble</string>
+    <string name="pref_bubble_reading_direction">Speech bubble reading mode</string>
+    <string name="pref_bubble_mode_manga">Manga (top-right first)</string>
+    <string name="pref_bubble_mode_comic">Comic / HQ (top-left first)</string>
     <string name="pref_bubble_zoom">Speech bubble zoom</string>
     <string name="pref_bubble_fit_shape">Show only the speech bubble, not the page around it</string>
     <string name="pref_bubble_nav_menu">Speech bubble navigation menu</string>

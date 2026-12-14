@@ -23,6 +23,7 @@ import eu.kanade.tachiyomi.ui.reader.model.InsertPage
 import eu.kanade.tachiyomi.ui.reader.model.ReaderPage
 import eu.kanade.tachiyomi.ui.reader.model.ViewerChapters
 import eu.kanade.tachiyomi.ui.reader.setting.GeneralSettings
+import eu.kanade.tachiyomi.ui.reader.setting.ReaderPreferences
 import eu.kanade.tachiyomi.ui.reader.viewer.LocalPageColorFilter
 import eu.kanade.tachiyomi.ui.reader.viewer.PagedSettings
 import eu.kanade.tachiyomi.ui.reader.viewer.ReaderPageImageView.ZoomStartPosition
@@ -217,6 +218,15 @@ abstract class PagerViewer(val activity: ReaderActivity) : Viewer {
                 refreshBubbleUiState(currentHolder())
             }
             .launchIn(scope)
+        settingsViewModel.preferences.bubbleReadingDirection.changes()
+            .drop(1)
+            .onEach { direction ->
+                val rightToLeft = direction == ReaderPreferences.BubbleReadingDirection.MANGA
+                pager.children.filterIsInstance<PagerPageHolder>().forEach {
+                    it.updateBubbleRightToLeft(rightToLeft, bubbleZoom, bubbleFitShape)
+                }
+            }
+            .launchIn(scope)
     }
 
     override fun destroy() {
@@ -332,6 +342,11 @@ abstract class PagerViewer(val activity: ReaderActivity) : Viewer {
     /** Whether pages are read bubble by bubble, which a holder made later needs to know. */
     val bubbleReading: Boolean
         get() = settingsViewModel.preferences.bubbleReading.get()
+
+    /** Whether speech bubbles are ordered right-to-left (Manga) instead of left-to-right (Comic/HQ). */
+    val bubbleRightToLeft: Boolean
+        get() = settingsViewModel.preferences.bubbleReadingDirection.get() ==
+            ReaderPreferences.BubbleReadingDirection.MANGA
 
     /**
      * Magnifies the bubble [step] places on the current page, if bubble reading is on. False when there is none

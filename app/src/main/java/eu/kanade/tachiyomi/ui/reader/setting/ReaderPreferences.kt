@@ -43,6 +43,11 @@ class ReaderPreferences(
 
     val bubbleReading: Preference<Boolean> = preferenceStore.getBoolean("pref_bubble_reading", false)
 
+    val bubbleReadingDirection: Preference<BubbleReadingDirection> = preferenceStore.getEnum(
+        "pref_bubble_reading_direction",
+        BubbleReadingDirection.MANGA,
+    )
+
     /** How much a bubble is enlarged, in percent. */
     val bubbleZoom: Preference<Int> = preferenceStore.getInt("pref_bubble_zoom", 250)
 
@@ -281,6 +286,11 @@ class ReaderPreferences(
     )
 
     // endregion
+
+    enum class BubbleReadingDirection {
+        MANGA,
+        COMIC,
+    }
 
     enum class FlashColor {
         BLACK,

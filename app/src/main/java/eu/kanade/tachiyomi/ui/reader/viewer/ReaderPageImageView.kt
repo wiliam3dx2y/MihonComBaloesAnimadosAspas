@@ -45,6 +45,7 @@ import eu.kanade.tachiyomi.ui.reader.viewer.bubble.BubbleBox
 import eu.kanade.tachiyomi.ui.reader.viewer.bubble.BubbleDetector
 import eu.kanade.tachiyomi.ui.reader.viewer.bubble.BubbleEditStore
 import eu.kanade.tachiyomi.ui.reader.viewer.bubble.BubbleEditTool
+import eu.kanade.tachiyomi.ui.reader.viewer.bubble.BubbleLayout
 import eu.kanade.tachiyomi.ui.reader.viewer.bubble.BubbleMagnifierView
 import eu.kanade.tachiyomi.ui.reader.viewer.bubble.BubbleOverlayView
 import eu.kanade.tachiyomi.ui.reader.viewer.bubble.BubbleUiState
@@ -329,6 +330,41 @@ open class ReaderPageImageView @JvmOverloads constructor(
             notifyBubbleStateChanged()
         }
         return true
+    }
+
+    /** Updates reading direction (manga R->L vs comic L->R) and immediately re-sorts detected bubbles. */
+    fun updateBubbleRightToLeft(rightToLeft: Boolean, zoom: Float, fitShape: Boolean) {
+        if (bubbleRightToLeft == rightToLeft) return
+        bubbleRightToLeft = rightToLeft
+
+        val view = pageView as? SubsamplingScaleImageView
+        val pageHeight = view?.sHeight?.takeIf { it > 0 } ?: 1000
+        detectedBubbles = detectedBubbles?.let { BubbleLayout.sortReadingOrder(it, rightToLeft, pageHeight) }
+
+        if (!hasCustomBubbleEdits) {
+            val current = bubbles ?: return
+            val resorted = BubbleLayout.sortReadingOrder(current, rightToLeft, pageHeight)
+            bubbles = resorted
+            if (isPageActive && !isEditingBubbles) {
+                val magnifier = bubbleMagnifier
+                if (resorted.isNotEmpty() && view != null && magnifier != null && view.isReady) {
+                    bubbleIndex = 0
+                    syncBubbleOverlay()
+                    if (bubbleMagnifierPausedProvider?.invoke() != true) {
+                        showBubble(view, magnifier, resorted[0], zoom, fitShape)
+                    } else {
+                        magnifier.hide()
+                    }
+                } else {
+                    bubbleIndex = NO_BUBBLE
+                    magnifier?.hide()
+                    syncBubbleOverlay()
+                }
+            } else {
+                syncBubbleOverlay()
+            }
+            notifyBubbleStateChanged()
+        }
     }
 
     /** Hides the magnified bubble visually while keeping the selected bubble index. */

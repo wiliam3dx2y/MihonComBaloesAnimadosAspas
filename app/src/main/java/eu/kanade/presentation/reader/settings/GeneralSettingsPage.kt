@@ -26,6 +26,11 @@ private val themes = listOf(
     MR.strings.automatic_background to 3,
 )
 
+private val bubbleDirections = listOf(
+    MR.strings.pref_bubble_mode_manga to ReaderPreferences.BubbleReadingDirection.MANGA,
+    MR.strings.pref_bubble_mode_comic to ReaderPreferences.BubbleReadingDirection.COMIC,
+)
+
 private val flashColors = listOf(
     MR.strings.pref_flash_style_black to ReaderPreferences.FlashColor.BLACK,
     MR.strings.pref_flash_style_white to ReaderPreferences.FlashColor.WHITE,
@@ -69,6 +74,17 @@ internal fun ColumnScope.GeneralPage(viewModel: ReaderSettingsViewModel) {
 
     val bubbleReading by viewModel.preferences.bubbleReading.collectAsState()
     if (bubbleReading) {
+        val bubbleDirection by viewModel.preferences.bubbleReadingDirection.collectAsState()
+        SettingsChipRow(MR.strings.pref_bubble_reading_direction) {
+            bubbleDirections.forEach { (labelRes, value) ->
+                FilterChip(
+                    selected = bubbleDirection == value,
+                    onClick = { viewModel.preferences.bubbleReadingDirection.set(value) },
+                    label = { Text(stringResource(labelRes)) },
+                )
+            }
+        }
+
         val bubbleZoomPref = viewModel.preferences.bubbleZoom
         val bubbleZoom by bubbleZoomPref.collectAsState()
 
