@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
@@ -152,9 +153,10 @@ fun BubbleNavigationOverlay(
         } else if (showMenu) {
             Column(
                 horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
+                    .fillMaxWidth()
                     .navigationBarsPadding()
                     .padding(bottom = bottomExtraPadding, start = 12.dp, end = 12.dp),
             ) {
@@ -166,21 +168,21 @@ fun BubbleNavigationOverlay(
                 ) {
                     Surface(
                         color = BarBackground,
-                        shape = RoundedCornerShape(16.dp),
+                        shape = RoundedCornerShape(18.dp),
                         border = BorderStroke(1.dp, BarBorder),
-                        modifier = Modifier.widthIn(max = 320.dp),
+                        modifier = Modifier.widthIn(max = 360.dp),
                     ) {
                         FlowRow(
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                            verticalArrangement = Arrangement.spacedBy(6.dp),
-                            modifier = Modifier.padding(10.dp),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                            modifier = Modifier.padding(12.dp),
                         ) {
                             for (index in 0 until uiState.totalCount) {
                                 val selected = index == uiState.currentIndex
                                 Box(
                                     contentAlignment = Alignment.Center,
                                     modifier = Modifier
-                                        .size(34.dp)
+                                        .size(40.dp)
                                         .clip(CircleShape)
                                         .background(if (selected) ActiveBlue else Color(0x40FFFFFF))
                                         .clickable {
@@ -191,7 +193,7 @@ fun BubbleNavigationOverlay(
                                     Text(
                                         text = "${index + 1}",
                                         color = IconTint,
-                                        fontSize = 13.sp,
+                                        fontSize = 15.sp,
                                         fontWeight = FontWeight.Bold,
                                     )
                                 }
@@ -200,23 +202,28 @@ fun BubbleNavigationOverlay(
                     }
                 }
 
-                // Main semi-transparent navigation bar
+                // Main semi-transparent navigation bar: large arrows on left/right, tools in the center
                 Surface(
                     color = BarBackground,
-                    shape = RoundedCornerShape(28.dp),
+                    shape = RoundedCornerShape(32.dp),
                     border = BorderStroke(1.dp, BarBorder),
-                    modifier = Modifier.clickable(
-                        interactionSource = remember { MutableInteractionSource() },
-                        indication = null,
-                        onClick = {},
-                    ),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .widthIn(max = 460.dp)
+                        .clickable(
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = null,
+                            onClick = {},
+                        ),
                 ) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(2.dp),
-                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 8.dp, vertical = 6.dp),
                     ) {
-                        NavIconButton(
+                        NavArrowButton(
                             icon = MaterialSymbols.Rounded.KeyboardArrowLeft,
                             contentDescription = stringResource(MR.strings.bubble_nav_prev),
                             onClick = {
@@ -225,79 +232,76 @@ fun BubbleNavigationOverlay(
                             },
                         )
 
-                        // Bubble index indicator / number jump button
-                        val label = when {
-                            uiState.isDetecting -> "..."
-                            uiState.totalCount == 0 -> "0"
-                            uiState.currentIndex >= 0 -> "${uiState.currentIndex + 1}/${uiState.totalCount}"
-                            else -> "-/${uiState.totalCount}"
-                        }
-                        Box(
-                            contentAlignment = Alignment.Center,
-                            modifier = Modifier
-                                .height(36.dp)
-                                .clip(RoundedCornerShape(18.dp))
-                                .background(if (pickerExpanded) ActiveBlue else Color(0x26FFFFFF))
-                                .clickable(enabled = uiState.totalCount > 0) {
-                                    pickerExpanded = !pickerExpanded
-                                }
-                                .padding(horizontal = 12.dp),
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
                         ) {
-                            Text(
-                                text = label,
-                                color = if (uiState.totalCount > 0) IconTint else DisabledIconTint,
-                                fontSize = 13.sp,
-                                fontWeight = FontWeight.SemiBold,
+                            // Bubble index indicator / number jump button
+                            val label = when {
+                                uiState.isDetecting -> "..."
+                                uiState.totalCount == 0 -> "0"
+                                uiState.currentIndex >= 0 -> "${uiState.currentIndex + 1}/${uiState.totalCount}"
+                                else -> "-/${uiState.totalCount}"
+                            }
+                            Box(
+                                contentAlignment = Alignment.Center,
+                                modifier = Modifier
+                                    .height(40.dp)
+                                    .clip(RoundedCornerShape(20.dp))
+                                    .background(if (pickerExpanded) ActiveBlue else Color(0x2BFFFFFF))
+                                    .clickable(enabled = uiState.totalCount > 0) {
+                                        pickerExpanded = !pickerExpanded
+                                    }
+                                    .padding(horizontal = 12.dp),
+                            ) {
+                                Text(
+                                    text = label,
+                                    color = if (uiState.totalCount > 0) IconTint else DisabledIconTint,
+                                    fontSize = 14.sp,
+                                    fontWeight = FontWeight.Bold,
+                                )
+                            }
+
+                            NavIconButton(
+                                icon = if (uiState.magnifierVisible) {
+                                    MaterialSymbols.RoundedFilled.VisibilityOff
+                                } else {
+                                    MaterialSymbols.RoundedFilled.Visibility
+                                },
+                                contentDescription = stringResource(MR.strings.bubble_nav_toggle_magnifier),
+                                enabled = uiState.totalCount > 0,
+                                highlightColor = if (uiState.magnifierVisible) ActiveBlue else null,
+                                onClick = {
+                                    pickerExpanded = false
+                                    onToggleMagnifier()
+                                },
+                            )
+
+                            NavIconButton(
+                                icon = MaterialSymbols.Rounded.Numbers,
+                                contentDescription = stringResource(MR.strings.bubble_nav_toggle_numbers),
+                                highlightColor = if (showNumbers) ActiveGreen else null,
+                                onClick = onToggleNumbers,
+                            )
+
+                            NavIconButton(
+                                icon = MaterialSymbols.Rounded.Edit,
+                                contentDescription = stringResource(MR.strings.bubble_nav_edit),
+                                enabled = !uiState.isDetecting,
+                                highlightColor = if (uiState.hasCustomEdits) ActiveAmber else null,
+                                onClick = {
+                                    pickerExpanded = false
+                                    onStartEdit()
+                                },
                             )
                         }
 
-                        NavIconButton(
+                        NavArrowButton(
                             icon = MaterialSymbols.Rounded.KeyboardArrowRight,
                             contentDescription = stringResource(MR.strings.bubble_nav_next),
                             onClick = {
                                 pickerExpanded = false
                                 onNext()
-                            },
-                        )
-
-                        Box(
-                            modifier = Modifier
-                                .padding(horizontal = 4.dp)
-                                .width(1.dp)
-                                .height(22.dp)
-                                .background(BarBorder),
-                        )
-
-                        NavIconButton(
-                            icon = if (uiState.magnifierVisible) {
-                                MaterialSymbols.RoundedFilled.VisibilityOff
-                            } else {
-                                MaterialSymbols.RoundedFilled.Visibility
-                            },
-                            contentDescription = stringResource(MR.strings.bubble_nav_toggle_magnifier),
-                            enabled = uiState.totalCount > 0,
-                            highlightColor = if (uiState.magnifierVisible) ActiveBlue else null,
-                            onClick = {
-                                pickerExpanded = false
-                                onToggleMagnifier()
-                            },
-                        )
-
-                        NavIconButton(
-                            icon = MaterialSymbols.Rounded.Numbers,
-                            contentDescription = stringResource(MR.strings.bubble_nav_toggle_numbers),
-                            highlightColor = if (showNumbers) ActiveGreen else null,
-                            onClick = onToggleNumbers,
-                        )
-
-                        NavIconButton(
-                            icon = MaterialSymbols.Rounded.Edit,
-                            contentDescription = stringResource(MR.strings.bubble_nav_edit),
-                            enabled = !uiState.isDetecting,
-                            highlightColor = if (uiState.hasCustomEdits) ActiveAmber else null,
-                            onClick = {
-                                pickerExpanded = false
-                                onStartEdit()
                             },
                         )
                     }
@@ -403,6 +407,29 @@ private fun BubbleEditToolbar(
 }
 
 @Composable
+private fun NavArrowButton(
+    icon: ImageVector,
+    contentDescription: String,
+    onClick: () -> Unit,
+) {
+    Box(
+        contentAlignment = Alignment.Center,
+        modifier = Modifier
+            .size(52.dp)
+            .clip(CircleShape)
+            .background(Color(0x26FFFFFF))
+            .clickable(onClick = onClick),
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = contentDescription,
+            tint = IconTint,
+            modifier = Modifier.size(32.dp),
+        )
+    }
+}
+
+@Composable
 private fun NavIconButton(
     icon: ImageVector,
     contentDescription: String,
@@ -413,7 +440,7 @@ private fun NavIconButton(
     Box(
         contentAlignment = Alignment.Center,
         modifier = Modifier
-            .size(38.dp)
+            .size(42.dp)
             .clip(CircleShape)
             .background(highlightColor ?: Color.Transparent)
             .clickable(enabled = enabled, onClick = onClick),
@@ -422,7 +449,7 @@ private fun NavIconButton(
             imageVector = icon,
             contentDescription = contentDescription,
             tint = if (enabled) IconTint else DisabledIconTint,
-            modifier = Modifier.size(22.dp),
+            modifier = Modifier.size(24.dp),
         )
     }
 }
@@ -439,22 +466,22 @@ private fun ToolChip(
     Row(
         verticalAlignment = Alignment.CenterVertically,
         modifier = Modifier
-            .clip(RoundedCornerShape(16.dp))
+            .clip(RoundedCornerShape(18.dp))
             .background(if (selected) selectedColor else Color(0x26FFFFFF))
             .clickable(enabled = enabled, onClick = onClick)
-            .padding(horizontal = 10.dp, vertical = 6.dp),
+            .padding(horizontal = 12.dp, vertical = 8.dp),
     ) {
         Icon(
             imageVector = icon,
             contentDescription = label,
             tint = if (enabled) IconTint else DisabledIconTint,
-            modifier = Modifier.size(16.dp),
+            modifier = Modifier.size(18.dp),
         )
-        Spacer(modifier = Modifier.width(4.dp))
+        Spacer(modifier = Modifier.width(5.dp))
         Text(
             text = label,
             color = if (enabled) IconTint else DisabledIconTint,
-            fontSize = 12.sp,
+            fontSize = 13.sp,
             fontWeight = FontWeight.Medium,
         )
     }
