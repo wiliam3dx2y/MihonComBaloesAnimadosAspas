@@ -1,6 +1,10 @@
 package tachiyomi.source.local
 
 import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.Color
+import android.graphics.pdf.PdfRenderer
+import android.os.ParcelFileDescriptor
 import com.hippo.unifile.UniFile
 import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.Inject
@@ -48,8 +52,13 @@ import tachiyomi.source.local.io.Archive
 import tachiyomi.source.local.io.Format
 import tachiyomi.source.local.io.LocalSourceFileSystem
 import tachiyomi.source.local.metadata.fillMetadata
+import java.io.ByteArrayInputStream
+import java.io.ByteArrayOutputStream
+import java.io.File
 import java.io.InputStream
 import java.nio.charset.StandardCharsets
+import kotlin.math.max
+import kotlin.math.roundToInt
 import kotlin.time.Duration.Companion.days
 import tachiyomi.domain.source.model.Source as DomainSource
 
@@ -292,7 +301,12 @@ class LocalSource(
         val chapters = fileSystem.getFilesInMangaDirectory(manga.url)
             // Only keep supported formats
             .filterNot { it.name.orEmpty().startsWith('.') }
-            .filter { it.isDirectory || Archive.isSupported(it) || it.extension.equals("epub", true) }
+            .filter {
+                it.isDirectory ||
+                    Archive.isSupported(it) ||
+                    it.extension.equals("epub", true) ||
+                    it.extension.equals("pdf", true)
+            }
             .map { chapterFile ->
                 SChapter.create().apply {
                     url = "${manga.url}/${chapterFile.name}"
@@ -304,14 +318,17 @@ class LocalSource(
                     date_upload = chapterFile.lastModified()
 
                     try {
-                        val format = Format.valueOf(chapterFile)
-                        if (format is Format.Epub) {
-                            format.file.epubReader(context).use { epub ->
-                                epub.fillMetadata(manga, this)
+                        when (val format = Format.valueOf(chapterFile)) {
+                            is Format.Epub -> {
+                                format.file.epubReader(context).use { epub ->
+                                    epub.fillMetadata(manga, this)
+                                }
                             }
-                        } else {
-                            val _ = getComicInfoForChapter(chapterFile) { stream ->
-                                setChapterDetailsFromComicInfoFile(stream, this)
+                            is Format.Pdf -> Unit
+                            else -> {
+                                val _ = getComicInfoForChapter(chapterFile) { stream ->
+                                    setChapterDetailsFromComicInfoFile(stream, this)
+                                }
                             }
                         }
                     } catch (e: CancellationException) {
@@ -391,10 +408,60 @@ class LocalSource(
                         entry?.let { coverManager.update(manga, epub.getInputStream(it)!!) }
                     }
                 }
+                is Format.Pdf -> {
+                    renderPdfCover(format.file)?.let { coverStream ->
+                        coverStream.use { coverManager.update(manga, it) }
+                    }
+                }
             }
         } catch (e: Throwable) {
             logcat(LogPriority.ERROR, e) { "Error updating cover for ${manga.title}" }
             null
+        }
+    }
+
+    private fun renderPdfCover(file: UniFile): InputStream? {
+        var tempFile: File? = null
+        val pfd = try {
+            context.contentResolver.openFileDescriptor(file.uri, "r")
+        } catch (_: Throwable) {
+            null
+        }
+        val renderer = try {
+            pfd?.let(::PdfRenderer)
+        } catch (_: Throwable) {
+            pfd?.close()
+            null
+        } ?: run {
+            val copy = File.createTempFile("pdf_cover_", ".pdf", context.cacheDir)
+            tempFile = copy
+            file.openInputStream().use { input ->
+                copy.outputStream().use { output -> input.copyTo(output) }
+            }
+            PdfRenderer(ParcelFileDescriptor.open(copy, ParcelFileDescriptor.MODE_READ_ONLY))
+        }
+        return try {
+            renderer.use { pdf ->
+                if (pdf.pageCount <= 0) return null
+                pdf.openPage(0).use { page ->
+                    val longest = max(page.width, page.height).coerceAtLeast(1)
+                    val scale = (PDF_COVER_MAX_SIDE.toFloat() / longest).coerceIn(1f, 3f)
+                    val width = (page.width * scale).roundToInt().coerceAtLeast(1)
+                    val height = (page.height * scale).roundToInt().coerceAtLeast(1)
+                    val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+                    try {
+                        bitmap.eraseColor(Color.WHITE)
+                        page.render(bitmap, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
+                        val out = ByteArrayOutputStream()
+                        bitmap.compress(Bitmap.CompressFormat.JPEG, 90, out)
+                        ByteArrayInputStream(out.toByteArray())
+                    } finally {
+                        bitmap.recycle()
+                    }
+                }
+            }
+        } finally {
+            tempFile?.delete()
         }
     }
 
@@ -403,6 +470,7 @@ class LocalSource(
         const val HELP_URL = "https://mihon.app/docs/guides/local-source/"
 
         private val LATEST_THRESHOLD = 7.days.inWholeMilliseconds
+        private const val PDF_COVER_MAX_SIDE = 1000
     }
 }
 
