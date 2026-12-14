@@ -153,34 +153,56 @@ class BubbleOverlayView(context: Context) : View(context) {
     }
 
     /**
-     * Finds the index of the bubble hit at [viewX], [viewY] (in this view's coordinates), checking badges first and
-     * preferring the smallest overlapping box. Returns -1 if no bubble was hit.
+     * Finds the index of the bubble hit at [viewX], [viewY] (in this view's coordinates), optionally checking number
+     * badges first when [includeBadges] is true and preferring the smallest overlapping box. Returns -1 if no bubble
+     * was hit.
      */
-    fun findBubbleAt(viewX: Float, viewY: Float): Int {
+    fun findBubbleAt(viewX: Float, viewY: Float, includeBadges: Boolean = true): Int {
         val view = pageView ?: return -1
         if (!view.isReady || boxes.isEmpty()) return -1
 
-        val badgePadding = 6f * density
-        // Check number badges first so tapping a badge is always reliable even on tiny or overlapping boxes
-        for (i in boxes.indices) {
-            if (!computeBoxRect(view, boxes[i], boxRect)) continue
-            computeBadgeRect(boxRect, labelFor(i), badgeRect)
-            if (
-                viewX >= badgeRect.left - badgePadding &&
-                viewX <= badgeRect.right + badgePadding &&
-                viewY >= badgeRect.top - badgePadding &&
-                viewY <= badgeRect.bottom + badgePadding
-            ) {
-                return i
+        if (includeBadges) {
+            val badgePadding = 6f * density
+            // Check number badges first so tapping a badge is always reliable even on tiny or overlapping boxes
+            for (i in boxes.indices) {
+                if (!computeBoxRect(view, boxes[i], boxRect)) continue
+                computeBadgeRect(boxRect, labelFor(i), badgeRect)
+                if (
+                    viewX >= badgeRect.left - badgePadding &&
+                    viewX <= badgeRect.right + badgePadding &&
+                    viewY >= badgeRect.top - badgePadding &&
+                    viewY <= badgeRect.bottom + badgePadding
+                ) {
+                    return i
+                }
             }
         }
 
-        // Otherwise choose the smallest box containing the touch point
+        // First try an exact hit inside a box, preferring the smallest overlapping box
         var bestIndex = -1
         var bestArea = Float.MAX_VALUE
         for (i in boxes.indices) {
             if (!computeBoxRect(view, boxes[i], boxRect)) continue
             if (boxRect.contains(viewX, viewY)) {
+                val area = boxRect.width() * boxRect.height()
+                if (area < bestArea) {
+                    bestArea = area
+                    bestIndex = i
+                }
+            }
+        }
+        if (bestIndex >= 0) return bestIndex
+
+        // Fallback with a small touch margin for tiny bubbles
+        val boxPadding = 4f * density
+        for (i in boxes.indices) {
+            if (!computeBoxRect(view, boxes[i], boxRect)) continue
+            if (
+                viewX >= boxRect.left - boxPadding &&
+                viewX <= boxRect.right + boxPadding &&
+                viewY >= boxRect.top - boxPadding &&
+                viewY <= boxRect.bottom + boxPadding
+            ) {
                 val area = boxRect.width() * boxRect.height()
                 if (area < bestArea) {
                     bestArea = area

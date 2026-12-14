@@ -95,6 +95,11 @@ internal fun ColumnScope.GeneralPage(viewModel: ReaderSettingsViewModel) {
             label = stringResource(MR.strings.pref_bubble_show_numbers),
             pref = viewModel.preferences.bubbleShowNumbers,
         )
+
+        CheckboxItem(
+            label = stringResource(MR.strings.pref_bubble_tap_to_zoom),
+            pref = viewModel.preferences.bubbleTapToZoom,
+        )
     }
 
     val verticalNavigatorModes by viewModel.preferences.verticalNavigator.collectAsState()

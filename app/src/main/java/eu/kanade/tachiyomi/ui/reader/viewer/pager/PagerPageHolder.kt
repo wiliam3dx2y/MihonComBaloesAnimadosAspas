@@ -64,6 +64,7 @@ class PagerPageHolder(
         bubbleZoomProvider = { viewer.bubbleZoom }
         bubbleFitShapeProvider = { viewer.bubbleFitShape }
         showBubbleNumbers = viewer.bubbleShowNumbers
+        tapBubbleToZoom = viewer.bubbleTapToZoom
         onBubbleStateChanged = { viewer.onHolderBubbleStateChanged(this) }
         if (viewer.isCurrentPage(page)) {
             onPageSelected(viewer.lastPageForward)

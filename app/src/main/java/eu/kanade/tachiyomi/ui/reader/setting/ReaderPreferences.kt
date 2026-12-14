@@ -52,6 +52,8 @@ class ReaderPreferences(
 
     val bubbleShowNumbers: Preference<Boolean> = preferenceStore.getBoolean("pref_bubble_show_numbers", false)
 
+    val bubbleTapToZoom: Preference<Boolean> = preferenceStore.getBoolean("pref_bubble_tap_to_zoom", true)
+
     val verticalNavigator: Preference<Set<ReadingMode>> = preferenceStore.getEnumSet(
         "pref_vertical_navigator",
         emptySet(),

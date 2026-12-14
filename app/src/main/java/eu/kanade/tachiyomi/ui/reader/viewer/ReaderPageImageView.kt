@@ -130,6 +130,9 @@ open class ReaderPageImageView @JvmOverloads constructor(
             syncBubbleOverlay()
         }
 
+    /** Whether tapping directly on a bubble opens the magnifier on it even when numbers are hidden. */
+    var tapBubbleToZoom: Boolean = false
+
     /** Called whenever this page's bubble selection, visibility, or editing state changes. */
     var onBubbleStateChanged: (() -> Unit)? = null
 
@@ -278,13 +281,16 @@ open class ReaderPageImageView @JvmOverloads constructor(
     }
 
     /**
-     * When the numbered boxes overlay is visible (outside edit mode), selects the bubble at view coordinates
-     * [viewX], [viewY] and returns true if one was hit.
+     * When the numbered boxes overlay is visible or direct tap-to-zoom is enabled (outside edit mode), selects the
+     * bubble at view coordinates [viewX], [viewY] and returns true if one was hit.
      */
     fun selectBubbleAt(viewX: Float, viewY: Float, zoom: Float, fitShape: Boolean): Boolean {
-        if (!bubbleReading || !showBubbleNumbers || isEditingBubbles) return false
-        val hit = bubbleOverlay?.findBubbleAt(viewX, viewY) ?: -1
+        if (!bubbleReading || isEditingBubbles) return false
+        if (!showBubbleNumbers && !tapBubbleToZoom) return false
+        val hit = bubbleOverlay?.findBubbleAt(viewX, viewY, includeBadges = showBubbleNumbers) ?: -1
         if (hit < 0) return false
+        val magnifierActive = bubbleMagnifier?.isVisible == true || showJob?.isActive == true
+        if (hit == bubbleIndex && magnifierActive) return false
         return selectBubble(hit, zoom, fitShape)
     }
 

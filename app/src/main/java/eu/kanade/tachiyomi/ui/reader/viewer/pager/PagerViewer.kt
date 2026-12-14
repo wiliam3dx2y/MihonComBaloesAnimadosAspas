@@ -136,14 +136,14 @@ abstract class PagerViewer(val activity: ReaderActivity) : Viewer {
         pager.addOnPageChangeListener(pagerListener)
         pager.tapListener = { event ->
             val holder = currentHolder()
-            val selectedByNumber = holder != null && bubbleReading && bubbleShowNumbers &&
+            val selectedByTap = holder != null && bubbleReading && (bubbleShowNumbers || bubbleTapToZoom) &&
                 holder.selectBubbleAt(
                     viewX = event.x + pager.scrollX - holder.left,
                     viewY = event.y + pager.scrollY - holder.top,
                     zoom = bubbleZoom,
                     fitShape = bubbleFitShape,
                 )
-            if (!selectedByNumber) {
+            if (!selectedByTap) {
                 val viewPosition = IntArray(2)
                 pager.getLocationOnScreen(viewPosition)
                 val viewPositionRelativeToWindow = IntArray(2)
@@ -199,6 +199,12 @@ abstract class PagerViewer(val activity: ReaderActivity) : Viewer {
             .drop(1)
             .onEach { show ->
                 pager.children.filterIsInstance<PagerPageHolder>().forEach { it.showBubbleNumbers = show }
+            }
+            .launchIn(scope)
+        settingsViewModel.preferences.bubbleTapToZoom.changes()
+            .drop(1)
+            .onEach { enabled ->
+                pager.children.filterIsInstance<PagerPageHolder>().forEach { it.tapBubbleToZoom = enabled }
             }
             .launchIn(scope)
         settingsViewModel.preferences.bubbleReading.changes()
@@ -396,6 +402,9 @@ abstract class PagerViewer(val activity: ReaderActivity) : Viewer {
 
     val bubbleShowNumbers: Boolean
         get() = settingsViewModel.preferences.bubbleShowNumbers.get()
+
+    val bubbleTapToZoom: Boolean
+        get() = settingsViewModel.preferences.bubbleTapToZoom.get()
 
     fun isCurrentPage(page: ReaderPage): Boolean = tracker.currentPage == page
 

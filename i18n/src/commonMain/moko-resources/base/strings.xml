@@ -437,6 +437,7 @@
     <string name="pref_bubble_fit_shape">Show only the speech bubble, not the page around it</string>
     <string name="pref_bubble_nav_menu">Speech bubble navigation menu</string>
     <string name="pref_bubble_show_numbers">Show speech bubble numbers</string>
+    <string name="pref_bubble_tap_to_zoom">Tap speech bubble to zoom</string>
     <string name="bubble_nav_prev">Previous bubble</string>
     <string name="bubble_nav_next">Next bubble</string>
     <string name="bubble_nav_toggle_magnifier">Hide or show bubble zoom</string>
