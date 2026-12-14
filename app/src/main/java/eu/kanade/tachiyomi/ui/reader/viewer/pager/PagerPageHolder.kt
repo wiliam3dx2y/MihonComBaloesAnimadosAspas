@@ -63,6 +63,8 @@ class PagerPageHolder(
         bubblePageKey = "${page.index}_${if (page is InsertPage) 1 else 0}"
         bubbleZoomProvider = { viewer.bubbleZoom }
         bubbleFitShapeProvider = { viewer.bubbleFitShape }
+        bubbleMagnifierPausedProvider = { viewer.isBubbleMagnifierPaused }
+        onBubbleMagnifierPausedChanged = { viewer.isBubbleMagnifierPaused = it }
         showBubbleNumbers = viewer.bubbleShowNumbers
         tapBubbleToZoom = viewer.bubbleTapToZoom
         onBubbleStateChanged = { viewer.onHolderBubbleStateChanged(this) }

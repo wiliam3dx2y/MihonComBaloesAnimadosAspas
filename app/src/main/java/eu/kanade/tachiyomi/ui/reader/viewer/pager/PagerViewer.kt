@@ -100,6 +100,9 @@ abstract class PagerViewer(val activity: ReaderActivity) : Viewer {
     var lastPageForward = true
         private set
 
+    /** True while the user has manually hidden the bubble magnifier (via 3-tap or menu button). */
+    var isBubbleMagnifierPaused = false
+
     private val _bubbleUiState = MutableStateFlow(BubbleUiState())
     val bubbleUiState: StateFlow<BubbleUiState> = _bubbleUiState.asStateFlow()
 
@@ -343,7 +346,10 @@ abstract class PagerViewer(val activity: ReaderActivity) : Viewer {
     /** Hides the magnified bubble, to see the page under it, or shows it again. */
     fun toggleBubble() {
         if (!bubbleReading) return
-        val _ = currentHolder()?.toggleBubble(bubbleZoom, bubbleFitShape)
+        val handled = currentHolder()?.toggleBubble(bubbleZoom, bubbleFitShape) == true
+        if (!handled) {
+            isBubbleMagnifierPaused = !isBubbleMagnifierPaused
+        }
     }
 
     /** Jumps directly to bubble [index] (0-based) on the current page. */

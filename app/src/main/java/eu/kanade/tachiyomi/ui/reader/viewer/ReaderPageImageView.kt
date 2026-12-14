@@ -122,6 +122,12 @@ open class ReaderPageImageView @JvmOverloads constructor(
     /** Supplies whether the bubble magnifier should clip to the bubble shape on page entry. */
     var bubbleFitShapeProvider: (() -> Boolean)? = null
 
+    /** Supplies whether the user manually hid/paused the magnifier across pages. */
+    var bubbleMagnifierPausedProvider: (() -> Boolean)? = null
+
+    /** Notifies the viewer when the user explicitly pauses or resumes the magnifier. */
+    var onBubbleMagnifierPausedChanged: ((Boolean) -> Unit)? = null
+
     /** Whether the numbered boxes overlay is shown in reading mode (without entering edit mode). */
     var showBubbleNumbers: Boolean = false
         set(value) {
@@ -258,6 +264,7 @@ open class ReaderPageImageView @JvmOverloads constructor(
             return false
         }
         bubbleIndex = next
+        onBubbleMagnifierPausedChanged?.invoke(false)
         syncBubbleOverlay()
         showBubble(view, magnifier, bubbles[next], zoom, fitShape)
         notifyBubbleStateChanged()
@@ -274,6 +281,7 @@ open class ReaderPageImageView @JvmOverloads constructor(
 
         pendingInitialBubble = null
         bubbleIndex = index
+        onBubbleMagnifierPausedChanged?.invoke(false)
         syncBubbleOverlay()
         showBubble(view, magnifier, list[index], zoom, fitShape)
         notifyBubbleStateChanged()
@@ -311,9 +319,11 @@ open class ReaderPageImageView @JvmOverloads constructor(
         if (magnifier.isVisible || showJob?.isActive == true) {
             showJob?.cancel()
             magnifier.hide()
+            onBubbleMagnifierPausedChanged?.invoke(true)
             notifyBubbleStateChanged()
         } else {
             bubbleIndex = index
+            onBubbleMagnifierPausedChanged?.invoke(false)
             syncBubbleOverlay()
             showBubble(view, magnifier, bubble, zoom, fitShape)
             notifyBubbleStateChanged()
@@ -466,7 +476,11 @@ open class ReaderPageImageView @JvmOverloads constructor(
         if (finalBoxes.isNotEmpty() && view != null && magnifier != null && view.isReady) {
             bubbleIndex = 0
             syncBubbleOverlay()
-            showBubble(view, magnifier, finalBoxes[0], zoom, fitShape)
+            if (bubbleMagnifierPausedProvider?.invoke() != true) {
+                showBubble(view, magnifier, finalBoxes[0], zoom, fitShape)
+            } else {
+                magnifier.hide()
+            }
         } else {
             bubbleIndex = NO_BUBBLE
             magnifier?.hide()
@@ -627,9 +641,13 @@ open class ReaderPageImageView @JvmOverloads constructor(
         }
         bubbleIndex = index
         syncBubbleOverlay()
-        val zoom = bubbleZoomProvider?.invoke() ?: DEFAULT_BUBBLE_ZOOM
-        val fitShape = bubbleFitShapeProvider?.invoke() ?: true
-        showBubble(view, magnifier, list[index], zoom, fitShape)
+        if (bubbleMagnifierPausedProvider?.invoke() != true) {
+            val zoom = bubbleZoomProvider?.invoke() ?: DEFAULT_BUBBLE_ZOOM
+            val fitShape = bubbleFitShapeProvider?.invoke() ?: true
+            showBubble(view, magnifier, list[index], zoom, fitShape)
+        } else {
+            magnifier.hide()
+        }
         notifyBubbleStateChanged()
     }
 
