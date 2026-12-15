@@ -432,6 +432,7 @@
     <string name="pref_flash_style_white_black">White and Black</string>
     <string name="pref_double_tap_anim_speed">Double tap animation speed</string>
     <string name="pref_show_page_number">Show page number</string>
+    <string name="pref_reader_thematic_background">Thematic reader background (Manga / HQ)</string>
     <string name="pref_bubble_reading">Read by speech bubble</string>
     <string name="pref_bubble_reading_direction">Speech bubble reading mode</string>
     <string name="pref_bubble_mode_manga">Manga (top-right first)</string>
@@ -448,11 +449,13 @@
     <string name="bubble_nav_edit">Edit bubbles and order</string>
     <string name="bubble_edit_tool_order">Order</string>
     <string name="bubble_edit_tool_add">Add</string>
+    <string name="bubble_edit_tool_adjust">Adjust</string>
     <string name="bubble_edit_tool_delete">Remove</string>
     <string name="bubble_edit_undo">Undo</string>
     <string name="bubble_edit_reset">Auto</string>
     <string name="bubble_edit_hint_reorder">Tap bubbles in order (%1$d/%2$d)</string>
-    <string name="bubble_edit_hint_add">Drag on the page to add a bubble</string>
+    <string name="bubble_edit_hint_add">Drag to draw a bubble, or pull corners to adjust</string>
+    <string name="bubble_edit_hint_adjust">Tap a bubble to move it or pull corners to resize</string>
     <string name="bubble_edit_hint_delete">Tap a bubble to remove it</string>
     <string name="pref_vertical_navigator">Use vertical chapter navigator in</string>
     <string name="pref_vertical_navigator_height">Vertical navigator height</string>

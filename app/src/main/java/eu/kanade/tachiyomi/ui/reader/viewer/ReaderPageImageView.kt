@@ -166,6 +166,7 @@ open class ReaderPageImageView @JvmOverloads constructor(
     private var editTool = BubbleEditTool.REORDER
     private var editDraft: MutableList<BubbleBox> = mutableListOf()
     private var editReorderSelection: MutableList<Int> = mutableListOf()
+    private var editSelectedIndex = NO_BUBBLE
     private val editUndoStack: ArrayDeque<EditSnapshot> = ArrayDeque()
     private var wasMagnifierVisibleBeforeEdit = false
 
@@ -384,6 +385,7 @@ open class ReaderPageImageView @JvmOverloads constructor(
             isEditingBubbles = false
             editDraft.clear()
             editReorderSelection.clear()
+            editSelectedIndex = NO_BUBBLE
             editUndoStack.clear()
         }
         showJob?.cancel()
@@ -421,6 +423,7 @@ open class ReaderPageImageView @JvmOverloads constructor(
         editTool = BubbleEditTool.REORDER
         editDraft = (bubbles ?: emptyList()).toMutableList()
         editReorderSelection = mutableListOf()
+        editSelectedIndex = NO_BUBBLE
         editUndoStack.clear()
         syncBubbleOverlay()
         notifyBubbleStateChanged()
@@ -434,6 +437,11 @@ open class ReaderPageImageView @JvmOverloads constructor(
             editDraft = applyReorder(editDraft, editReorderSelection).toMutableList()
             editReorderSelection.clear()
         }
+        if (tool != BubbleEditTool.ADJUST && tool != BubbleEditTool.ADD) {
+            editSelectedIndex = NO_BUBBLE
+        } else if (tool == BubbleEditTool.ADJUST && editSelectedIndex !in editDraft.indices) {
+            editSelectedIndex = if (bubbleIndex in editDraft.indices) bubbleIndex else editDraft.lastIndex
+        }
         editTool = tool
         syncBubbleOverlay()
         notifyBubbleStateChanged()
@@ -444,6 +452,9 @@ open class ReaderPageImageView @JvmOverloads constructor(
         val snap = editUndoStack.removeLast()
         editDraft = snap.boxes.toMutableList()
         editReorderSelection = snap.reorder.toMutableList()
+        if (editSelectedIndex !in editDraft.indices) {
+            editSelectedIndex = NO_BUBBLE
+        }
         syncBubbleOverlay()
         notifyBubbleStateChanged()
     }
@@ -455,6 +466,7 @@ open class ReaderPageImageView @JvmOverloads constructor(
             pushUndoSnapshot()
             editDraft = cachedAuto.toMutableList()
             editReorderSelection.clear()
+            editSelectedIndex = NO_BUBBLE
             syncBubbleOverlay()
             notifyBubbleStateChanged()
             return
@@ -477,6 +489,7 @@ open class ReaderPageImageView @JvmOverloads constructor(
                 pushUndoSnapshot()
                 editDraft = auto.toMutableList()
                 editReorderSelection.clear()
+                editSelectedIndex = NO_BUBBLE
             }
             syncBubbleOverlay()
             notifyBubbleStateChanged()
@@ -490,6 +503,7 @@ open class ReaderPageImageView @JvmOverloads constructor(
         isEditingBubbles = false
         editDraft.clear()
         editReorderSelection.clear()
+        editSelectedIndex = NO_BUBBLE
         editUndoStack.clear()
 
         val matchesAuto = detectedBubbles != null && finalBoxes == detectedBubbles
@@ -530,6 +544,7 @@ open class ReaderPageImageView @JvmOverloads constructor(
         isEditingBubbles = false
         editDraft.clear()
         editReorderSelection.clear()
+        editSelectedIndex = NO_BUBBLE
         editUndoStack.clear()
         syncBubbleOverlay()
 
@@ -558,8 +573,9 @@ open class ReaderPageImageView @JvmOverloads constructor(
                 pushUndoSnapshot()
                 editDraft.removeAt(index)
                 editReorderSelection.clear()
+                editSelectedIndex = NO_BUBBLE
             }
-            BubbleEditTool.ADD -> return
+            BubbleEditTool.ADD, BubbleEditTool.ADJUST -> return
         }
         syncBubbleOverlay()
         notifyBubbleStateChanged()
@@ -569,8 +585,31 @@ open class ReaderPageImageView @JvmOverloads constructor(
         if (!isEditingBubbles || editTool != BubbleEditTool.ADD) return
         pushUndoSnapshot()
         editDraft.add(box)
+        // Automatically select the newly drawn box so its resize/move handles are ready right away
+        editSelectedIndex = editDraft.lastIndex
         syncBubbleOverlay()
         notifyBubbleStateChanged()
+    }
+
+    private fun handleEditSelectBubble(index: Int) {
+        if (!isEditingBubbles) return
+        val next = if (index in editDraft.indices) index else NO_BUBBLE
+        if (editSelectedIndex != next) {
+            editSelectedIndex = next
+            syncBubbleOverlay()
+        }
+    }
+
+    private fun handleEditBeginAdjust(index: Int) {
+        if (!isEditingBubbles || index !in editDraft.indices) return
+        pushUndoSnapshot()
+        notifyBubbleStateChanged()
+    }
+
+    private fun handleEditAdjustBubble(index: Int, box: BubbleBox) {
+        if (!isEditingBubbles || index !in editDraft.indices) return
+        editDraft[index] = box
+        syncBubbleOverlay()
     }
 
     private fun pushUndoSnapshot() {
@@ -606,6 +645,7 @@ open class ReaderPageImageView @JvmOverloads constructor(
             isEditing = isEditingBubbles,
             editTool = editTool,
             reorderSelection = editReorderSelection,
+            editSelectedIndex = editSelectedIndex,
         )
     }
 
@@ -710,6 +750,9 @@ open class ReaderPageImageView @JvmOverloads constructor(
         val overlay = bubbleOverlay ?: BubbleOverlayView(context).also {
             it.onEditTapBubble = ::handleEditTapBubble
             it.onEditAddBubble = ::handleEditAddBubble
+            it.onEditSelectBubble = ::handleEditSelectBubble
+            it.onEditBeginAdjust = ::handleEditBeginAdjust
+            it.onEditAdjustBubble = ::handleEditAdjustBubble
             addView(it, MATCH_PARENT, MATCH_PARENT)
             bubbleOverlay = it
         }

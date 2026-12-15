@@ -41,6 +41,8 @@ class ReaderPreferences(
 
     val showPageNumber: Preference<Boolean> = preferenceStore.getBoolean("pref_show_page_number_key", true)
 
+    val readerThematicBackground: Preference<Boolean> = preferenceStore.getBoolean("pref_reader_thematic_background", true)
+
     val bubbleReading: Preference<Boolean> = preferenceStore.getBoolean("pref_bubble_reading", false)
 
     val bubbleReadingDirection: Preference<BubbleReadingDirection> = preferenceStore.getEnum(

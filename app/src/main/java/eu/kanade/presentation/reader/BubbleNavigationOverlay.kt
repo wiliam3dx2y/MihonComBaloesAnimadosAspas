@@ -51,6 +51,7 @@ import mihon.icons.materialsymbols.automirroredrounded.ArrowBack
 import mihon.icons.materialsymbols.rounded.Add
 import mihon.icons.materialsymbols.rounded.Check
 import mihon.icons.materialsymbols.rounded.Close
+import mihon.icons.materialsymbols.rounded.Crop
 import mihon.icons.materialsymbols.rounded.Delete
 import mihon.icons.materialsymbols.rounded.Edit
 import mihon.icons.materialsymbols.rounded.FormatListNumbered
@@ -69,6 +70,7 @@ private val IconTint = Color(0xEBFFFFFF)
 private val DisabledIconTint = Color(0x59FFFFFF)
 private val ActiveGreen = Color(0xB316A34A)
 private val ActiveBlue = Color(0xCC2563EB)
+private val ActiveCyan = Color(0xCC0EA5E9)
 private val ActiveAmber = Color(0xCCF59E0B)
 private val ActiveRed = Color(0xCCDC2626)
 
@@ -119,6 +121,7 @@ fun BubbleNavigationOverlay(
                     uiState.totalCount,
                 )
                 BubbleEditTool.ADD -> stringResource(MR.strings.bubble_edit_hint_add)
+                BubbleEditTool.ADJUST -> stringResource(MR.strings.bubble_edit_hint_adjust)
                 BubbleEditTool.DELETE -> stringResource(MR.strings.bubble_edit_hint_delete)
             }
             Surface(
@@ -355,6 +358,13 @@ private fun BubbleEditToolbar(
                     selected = uiState.editTool == BubbleEditTool.ADD,
                     selectedColor = ActiveAmber,
                     onClick = { onSelectTool(BubbleEditTool.ADD) },
+                )
+                ToolChip(
+                    icon = MaterialSymbols.Rounded.Crop,
+                    label = stringResource(MR.strings.bubble_edit_tool_adjust),
+                    selected = uiState.editTool == BubbleEditTool.ADJUST,
+                    selectedColor = ActiveCyan,
+                    onClick = { onSelectTool(BubbleEditTool.ADJUST) },
                 )
                 ToolChip(
                     icon = MaterialSymbols.Rounded.Delete,

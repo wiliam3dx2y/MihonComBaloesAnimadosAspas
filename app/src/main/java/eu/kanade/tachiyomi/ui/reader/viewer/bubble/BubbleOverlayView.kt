@@ -6,6 +6,7 @@ import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.DashPathEffect
 import android.graphics.Paint
+import android.graphics.PointF
 import android.graphics.RectF
 import android.graphics.Typeface
 import android.view.MotionEvent
@@ -18,7 +19,8 @@ import kotlin.math.min
 
 /**
  * Draws numbered bounding boxes over detected speech bubbles (matching the visual layout of green boxes with
- * numbered badges) and handles direct touch interactions when bubble editing mode is active.
+ * numbered badges) and handles direct touch interactions when bubble editing mode is active (reordering, drawing,
+ * moving, resizing, and deleting boxes).
  */
 class BubbleOverlayView(context: Context) : View(context) {
 
@@ -31,12 +33,22 @@ class BubbleOverlayView(context: Context) : View(context) {
     private var isEditing: Boolean = false
     private var editTool: BubbleEditTool = BubbleEditTool.REORDER
     private var reorderSelection: List<Int> = emptyList()
+    private var editSelectedIndex: Int = -1
 
     /** Called when a bubble is tapped in REORDER or DELETE edit mode. */
     var onEditTapBubble: ((Int) -> Unit)? = null
 
     /** Called when a new bubble rectangle is drawn in ADD edit mode (in image source coordinates). */
     var onEditAddBubble: ((BubbleBox) -> Unit)? = null
+
+    /** Called when the user selects or deselects a bubble in ADJUST / ADD mode. */
+    var onEditSelectBubble: ((Int) -> Unit)? = null
+
+    /** Called once when a move or resize drag actually starts, so the caller can push an undo snapshot. */
+    var onEditBeginAdjust: ((Int) -> Unit)? = null
+
+    /** Called continuously during a move or resize drag with the updated box in image source coordinates. */
+    var onEditAdjustBubble: ((Int, BubbleBox) -> Unit)? = null
 
     private val boxRect = RectF()
     private val badgeRect = RectF()
@@ -50,6 +62,15 @@ class BubbleOverlayView(context: Context) : View(context) {
     private var tapDownX = 0f
     private var tapDownY = 0f
     private var tapMoved = false
+
+    // Active move/resize drag state
+    private var adjustMode: AdjustHandle? = null
+    private var adjustIndex: Int = -1
+    private var adjustInitialBox: BubbleBox? = null
+    private var adjustStartSrc: PointF? = null
+    private var adjustDownViewX = 0f
+    private var adjustDownViewY = 0f
+    private var adjustUndoPushed = false
 
     private val normalStrokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
@@ -66,6 +87,28 @@ class BubbleOverlayView(context: Context) : View(context) {
     private val selectedFillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.FILL
         color = Color.argb(38, 37, 99, 235)
+    }
+
+    private val adjustStrokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        color = Color.parseColor("#0EA5E9")
+        strokeWidth = 2.5f * density
+    }
+
+    private val adjustFillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.FILL
+        color = Color.argb(40, 14, 165, 233)
+    }
+
+    private val handleFillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.FILL
+        color = Color.WHITE
+    }
+
+    private val handleStrokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        color = Color.parseColor("#0EA5E9")
+        strokeWidth = 2.5f * density
     }
 
     private val deleteStrokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -106,6 +149,11 @@ class BubbleOverlayView(context: Context) : View(context) {
         color = Color.parseColor("#2563EB")
     }
 
+    private val adjustBadgePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.FILL
+        color = Color.parseColor("#0EA5E9")
+    }
+
     private val deleteBadgePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.FILL
         color = Color.parseColor("#DC2626")
@@ -130,6 +178,7 @@ class BubbleOverlayView(context: Context) : View(context) {
         isEditing: Boolean,
         editTool: BubbleEditTool,
         reorderSelection: List<Int>,
+        editSelectedIndex: Int = -1,
     ) {
         this.pageView = pageView
         this.boxes = boxes
@@ -137,8 +186,12 @@ class BubbleOverlayView(context: Context) : View(context) {
         this.isEditing = isEditing
         this.editTool = editTool
         this.reorderSelection = reorderSelection
+        this.editSelectedIndex = editSelectedIndex
         if (!isEditing || editTool != BubbleEditTool.ADD) {
             dragActive = false
+        }
+        if (!isEditing || (editTool != BubbleEditTool.ADJUST && editTool != BubbleEditTool.ADD)) {
+            clearAdjustDrag()
         }
         visibility = if (visible) VISIBLE else INVISIBLE
         if (visible) {
@@ -163,7 +216,6 @@ class BubbleOverlayView(context: Context) : View(context) {
 
         if (includeBadges) {
             val badgePadding = 6f * density
-            // Check number badges first so tapping a badge is always reliable even on tiny or overlapping boxes
             for (i in boxes.indices) {
                 if (!computeBoxRect(view, boxes[i], boxRect)) continue
                 computeBadgeRect(boxRect, labelFor(i), badgeRect)
@@ -217,10 +269,11 @@ class BubbleOverlayView(context: Context) : View(context) {
     override fun onTouchEvent(event: MotionEvent): Boolean {
         if (!isEditing || visibility != VISIBLE) return false
 
-        if (editTool == BubbleEditTool.ADD) {
-            return handleAddTouch(event)
+        return when (editTool) {
+            BubbleEditTool.ADD -> handleAddTouch(event)
+            BubbleEditTool.ADJUST -> handleAdjustTouch(event)
+            BubbleEditTool.REORDER, BubbleEditTool.DELETE -> handleTapEditTouch(event)
         }
-        return handleTapEditTouch(event)
     }
 
     private fun handleTapEditTouch(event: MotionEvent): Boolean {
@@ -262,6 +315,18 @@ class BubbleOverlayView(context: Context) : View(context) {
     }
 
     private fun handleAddTouch(event: MotionEvent): Boolean {
+        // If a recently drawn box is selected and the user grabs its handles or interior, adjust it in place
+        if (adjustMode != null) {
+            return continueAdjustTouch(event)
+        }
+        if (event.actionMasked == MotionEvent.ACTION_DOWN && editSelectedIndex in boxes.indices) {
+            val handle = hitTestAdjustHandle(editSelectedIndex, event.x, event.y)
+            if (handle != null) {
+                startAdjustDrag(editSelectedIndex, handle, event.x, event.y)
+                return true
+            }
+        }
+
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
                 parent?.requestDisallowInterceptTouchEvent(true)
@@ -295,7 +360,7 @@ class BubbleOverlayView(context: Context) : View(context) {
                     val top = min(dragStartY, dragCurrentY)
                     val right = max(dragStartX, dragCurrentX)
                     val bottom = max(dragStartY, dragCurrentY)
-                    val minSide = MIN_NEW_BOX_DP * density
+                    val minSide = MIN_BOX_DP * density
                     if (right - left >= minSide && bottom - top >= minSide) {
                         val view = pageView
                         if (view != null && view.isReady) {
@@ -324,11 +389,174 @@ class BubbleOverlayView(context: Context) : View(context) {
         return true
     }
 
+    private fun handleAdjustTouch(event: MotionEvent): Boolean {
+        if (event.actionMasked != MotionEvent.ACTION_DOWN) {
+            return continueAdjustTouch(event)
+        }
+
+        parent?.requestDisallowInterceptTouchEvent(true)
+        // First test handles and interior of the currently selected bubble
+        if (editSelectedIndex in boxes.indices) {
+            val handle = hitTestAdjustHandle(editSelectedIndex, event.x, event.y)
+            if (handle != null) {
+                startAdjustDrag(editSelectedIndex, handle, event.x, event.y)
+                return true
+            }
+        }
+
+        // Otherwise check if the user tapped another bubble to select (and immediately drag/move) it
+        val hit = findBubbleAt(event.x, event.y, includeBadges = true)
+        if (hit >= 0) {
+            onEditSelectBubble?.invoke(hit)
+            startAdjustDrag(hit, AdjustHandle.MOVE, event.x, event.y)
+        } else {
+            clearAdjustDrag()
+            onEditSelectBubble?.invoke(-1)
+        }
+        return true
+    }
+
+    private fun startAdjustDrag(index: Int, handle: AdjustHandle, viewX: Float, viewY: Float) {
+        val view = pageView ?: return
+        if (!view.isReady || index !in boxes.indices) return
+        val src = view.viewToSourceCoord(viewX, viewY) ?: return
+
+        parent?.requestDisallowInterceptTouchEvent(true)
+        adjustMode = handle
+        adjustIndex = index
+        adjustInitialBox = boxes[index]
+        adjustStartSrc = src
+        adjustDownViewX = viewX
+        adjustDownViewY = viewY
+        adjustUndoPushed = false
+    }
+
+    private fun continueAdjustTouch(event: MotionEvent): Boolean {
+        when (event.actionMasked) {
+            MotionEvent.ACTION_MOVE -> {
+                val handle = adjustMode ?: return true
+                val index = adjustIndex
+                val initial = adjustInitialBox ?: return true
+                val startSrc = adjustStartSrc ?: return true
+                val view = pageView ?: return true
+                if (!view.isReady || index !in boxes.indices) return true
+
+                if (!adjustUndoPushed) {
+                    val dist = hypot((event.x - adjustDownViewX).toDouble(), (event.y - adjustDownViewY).toDouble())
+                    if (dist <= touchSlop / 2f) return true
+                    adjustUndoPushed = true
+                    onEditBeginAdjust?.invoke(index)
+                }
+
+                val currSrc = view.viewToSourceCoord(
+                    event.x.coerceIn(0f, width.toFloat()),
+                    event.y.coerceIn(0f, height.toFloat()),
+                ) ?: return true
+
+                val dx = currSrc.x - startSrc.x
+                val dy = currSrc.y - startSrc.y
+                val sW = view.sWidth.toFloat()
+                val sH = view.sHeight.toFloat()
+                val minSrcSide = max(8f, (MIN_BOX_DP * density) / view.scale.coerceAtLeast(0.01f))
+
+                val updated = computeAdjustedBox(initial, handle, dx, dy, sW, sH, minSrcSide)
+                onEditAdjustBubble?.invoke(index, updated)
+                return true
+            }
+            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL, MotionEvent.ACTION_POINTER_DOWN -> {
+                parent?.requestDisallowInterceptTouchEvent(false)
+                clearAdjustDrag()
+                return true
+            }
+        }
+        return true
+    }
+
+    private fun clearAdjustDrag() {
+        adjustMode = null
+        adjustIndex = -1
+        adjustInitialBox = null
+        adjustStartSrc = null
+        adjustUndoPushed = false
+    }
+
+    private fun computeAdjustedBox(
+        initial: BubbleBox,
+        handle: AdjustHandle,
+        dx: Float,
+        dy: Float,
+        sW: Float,
+        sH: Float,
+        minSide: Float,
+    ): BubbleBox {
+        if (handle == AdjustHandle.MOVE) {
+            val w = initial.width.coerceAtMost(sW)
+            val h = initial.height.coerceAtMost(sH)
+            val newLeft = (initial.left + dx).coerceIn(0f, max(0f, sW - w))
+            val newTop = (initial.top + dy).coerceIn(0f, max(0f, sH - h))
+            return BubbleBox(newLeft, newTop, newLeft + w, newTop + h)
+        }
+
+        var l = initial.left
+        var t = initial.top
+        var r = initial.right
+        var b = initial.bottom
+
+        if (handle.affectsLeft) {
+            l = (initial.left + dx).coerceIn(0f, max(0f, initial.right - minSide))
+        }
+        if (handle.affectsRight) {
+            r = (initial.right + dx).coerceIn(min(sW, initial.left + minSide), sW)
+        }
+        if (handle.affectsTop) {
+            t = (initial.top + dy).coerceIn(0f, max(0f, initial.bottom - minSide))
+        }
+        if (handle.affectsBottom) {
+            b = (initial.bottom + dy).coerceIn(min(sH, initial.top + minSide), sH)
+        }
+        return BubbleBox(l, t, r, b)
+    }
+
+    private fun hitTestAdjustHandle(index: Int, viewX: Float, viewY: Float): AdjustHandle? {
+        val view = pageView ?: return null
+        if (!view.isReady || index !in boxes.indices) return null
+        if (!computeBoxRect(view, boxes[index], boxRect)) return null
+
+        val hitRadius = HANDLE_HIT_RADIUS_DP * density
+        val handles = listOf(
+            AdjustHandle.TOP_LEFT to Pair(boxRect.left, boxRect.top),
+            AdjustHandle.TOP_RIGHT to Pair(boxRect.right, boxRect.top),
+            AdjustHandle.BOTTOM_LEFT to Pair(boxRect.left, boxRect.bottom),
+            AdjustHandle.BOTTOM_RIGHT to Pair(boxRect.right, boxRect.bottom),
+            AdjustHandle.LEFT to Pair(boxRect.left, boxRect.centerY()),
+            AdjustHandle.RIGHT to Pair(boxRect.right, boxRect.centerY()),
+            AdjustHandle.TOP to Pair(boxRect.centerX(), boxRect.top),
+            AdjustHandle.BOTTOM to Pair(boxRect.centerX(), boxRect.bottom),
+        )
+
+        var bestHandle: AdjustHandle? = null
+        var bestDist = hitRadius
+        for ((handle, pos) in handles) {
+            val d = hypot((viewX - pos.first).toDouble(), (viewY - pos.second).toDouble()).toFloat()
+            if (d <= bestDist) {
+                bestDist = d
+                bestHandle = handle
+            }
+        }
+        if (bestHandle != null) return bestHandle
+
+        if (boxRect.contains(viewX, viewY)) {
+            return AdjustHandle.MOVE
+        }
+        return null
+    }
+
     override fun onDraw(canvas: Canvas) {
         val view = pageView ?: return
         if (!view.isReady) return
 
         val badgeRadius = 4f * density
+        val showHandlesForSelected = isEditing && (editTool == BubbleEditTool.ADJUST || editTool == BubbleEditTool.ADD)
 
         for (i in boxes.indices) {
             if (!computeBoxRect(view, boxes[i], boxRect)) continue
@@ -338,6 +566,7 @@ class BubbleOverlayView(context: Context) : View(context) {
             } else {
                 -1
             }
+            val isAdjustSelected = showHandlesForSelected && i == editSelectedIndex
 
             val fillPaint: Paint?
             val strokePaint: Paint
@@ -349,12 +578,17 @@ class BubbleOverlayView(context: Context) : View(context) {
                     strokePaint = deleteStrokePaint
                     badgePaint = deleteBadgePaint
                 }
+                isAdjustSelected -> {
+                    fillPaint = adjustFillPaint
+                    strokePaint = adjustStrokePaint
+                    badgePaint = adjustBadgePaint
+                }
                 isEditing && editTool == BubbleEditTool.REORDER && reorderPos >= 0 -> {
                     fillPaint = selectedFillPaint
                     strokePaint = selectedStrokePaint
                     badgePaint = selectedBadgePaint
                 }
-                isEditing && editTool == BubbleEditTool.REORDER -> {
+                isEditing && (editTool == BubbleEditTool.REORDER || editTool == BubbleEditTool.ADJUST) -> {
                     fillPaint = unpickedEditFillPaint
                     strokePaint = normalStrokePaint
                     badgePaint = normalBadgePaint
@@ -385,6 +619,13 @@ class BubbleOverlayView(context: Context) : View(context) {
             canvas.drawText(label, badgeRect.centerX(), textY, badgeTextPaint)
         }
 
+        // Draw corner + edge resize handles on top of all boxes for the selected bubble
+        if (showHandlesForSelected && editSelectedIndex in boxes.indices) {
+            if (computeBoxRect(view, boxes[editSelectedIndex], boxRect)) {
+                drawAdjustHandles(canvas, boxRect)
+            }
+        }
+
         if (dragActive) {
             val left = min(dragStartX, dragCurrentX)
             val top = min(dragStartY, dragCurrentY)
@@ -392,6 +633,35 @@ class BubbleOverlayView(context: Context) : View(context) {
             val bottom = max(dragStartY, dragCurrentY)
             canvas.drawRect(left, top, right, bottom, dragFillPaint)
             canvas.drawRect(left, top, right, bottom, dragStrokePaint)
+        }
+    }
+
+    private fun drawAdjustHandles(canvas: Canvas, rect: RectF) {
+        val cornerR = CORNER_HANDLE_RADIUS_DP * density
+        val edgeR = EDGE_HANDLE_RADIUS_DP * density
+
+        val corners = arrayOf(
+            rect.left to rect.top,
+            rect.right to rect.top,
+            rect.left to rect.bottom,
+            rect.right to rect.bottom,
+        )
+        for ((x, y) in corners) {
+            canvas.drawCircle(x, y, cornerR, handleFillPaint)
+            canvas.drawCircle(x, y, cornerR, handleStrokePaint)
+        }
+
+        if (rect.width() >= 40f * density) {
+            canvas.drawCircle(rect.centerX(), rect.top, edgeR, handleFillPaint)
+            canvas.drawCircle(rect.centerX(), rect.top, edgeR, handleStrokePaint)
+            canvas.drawCircle(rect.centerX(), rect.bottom, edgeR, handleFillPaint)
+            canvas.drawCircle(rect.centerX(), rect.bottom, edgeR, handleStrokePaint)
+        }
+        if (rect.height() >= 40f * density) {
+            canvas.drawCircle(rect.left, rect.centerY(), edgeR, handleFillPaint)
+            canvas.drawCircle(rect.left, rect.centerY(), edgeR, handleStrokePaint)
+            canvas.drawCircle(rect.right, rect.centerY(), edgeR, handleFillPaint)
+            canvas.drawCircle(rect.right, rect.centerY(), edgeR, handleStrokePaint)
         }
     }
 
@@ -403,7 +673,7 @@ class BubbleOverlayView(context: Context) : View(context) {
                     if (pos >= 0) "${pos + 1}" else "${index + 1}"
                 }
                 BubbleEditTool.DELETE -> "×${index + 1}"
-                BubbleEditTool.ADD -> "${index + 1}"
+                BubbleEditTool.ADD, BubbleEditTool.ADJUST -> "${index + 1}"
             }
         }
         return "${index + 1}"
@@ -426,7 +696,27 @@ class BubbleOverlayView(context: Context) : View(context) {
         out.set(left, top, left + badgeW, top + badgeH)
     }
 
+    private enum class AdjustHandle(
+        val affectsLeft: Boolean = false,
+        val affectsTop: Boolean = false,
+        val affectsRight: Boolean = false,
+        val affectsBottom: Boolean = false,
+    ) {
+        MOVE,
+        TOP_LEFT(affectsLeft = true, affectsTop = true),
+        TOP_RIGHT(affectsRight = true, affectsTop = true),
+        BOTTOM_LEFT(affectsLeft = true, affectsBottom = true),
+        BOTTOM_RIGHT(affectsRight = true, affectsBottom = true),
+        LEFT(affectsLeft = true),
+        RIGHT(affectsRight = true),
+        TOP(affectsTop = true),
+        BOTTOM(affectsBottom = true),
+    }
+
     private companion object {
-        const val MIN_NEW_BOX_DP = 16f
+        const val MIN_BOX_DP = 16f
+        const val CORNER_HANDLE_RADIUS_DP = 7.5f
+        const val EDGE_HANDLE_RADIUS_DP = 5.5f
+        const val HANDLE_HIT_RADIUS_DP = 22f
     }
 }

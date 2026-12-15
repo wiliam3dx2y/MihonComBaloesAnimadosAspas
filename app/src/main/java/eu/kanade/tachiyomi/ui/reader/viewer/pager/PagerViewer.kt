@@ -227,6 +227,19 @@ abstract class PagerViewer(val activity: ReaderActivity) : Viewer {
                 }
             }
             .launchIn(scope)
+        settingsViewModel.preferences.readerThematicBackground.changes()
+            .drop(1)
+            .onEach { enabled ->
+                if (enabled) {
+                    pager.children.filterIsInstance<PagerPageHolder>().forEach {
+                        it.pageBackground = null
+                        it.background = null
+                    }
+                } else if (general.automaticBackground) {
+                    refreshAdapter()
+                }
+            }
+            .launchIn(scope)
     }
 
     override fun destroy() {
@@ -338,6 +351,10 @@ abstract class PagerViewer(val activity: ReaderActivity) : Viewer {
         if (moveBubble(-1)) return
         if (isReversed) moveRight() else moveLeft()
     }
+
+    /** Whether the thematic Manga/HQ background is shown behind the page margins. */
+    val thematicBackground: Boolean
+        get() = settingsViewModel.preferences.readerThematicBackground.get()
 
     /** Whether pages are read bubble by bubble, which a holder made later needs to know. */
     val bubbleReading: Boolean

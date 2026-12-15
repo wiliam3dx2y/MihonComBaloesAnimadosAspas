@@ -165,7 +165,7 @@ class PagerPageHolder(
                     viewer.onPageSplit(item, it)
                 }
                 val isAnimated = ImageUtil.isAnimatedAndSupported(source)
-                val background = if (!isAnimated && viewer.general.automaticBackground) {
+                val background = if (!isAnimated && viewer.general.automaticBackground && !viewer.thematicBackground) {
                     ImageUtil.chooseBackground(context, source.peek().inputStream())
                 } else {
                     null

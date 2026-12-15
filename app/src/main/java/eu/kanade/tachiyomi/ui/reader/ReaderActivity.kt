@@ -16,6 +16,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.gestures.awaitEachGesture
@@ -45,6 +46,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.blur
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.Offset
@@ -61,7 +63,9 @@ import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.keepScreenOn
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalWindowInfo
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.dp
 import androidx.core.content.getSystemService
 import androidx.core.net.toUri
@@ -215,7 +219,9 @@ class ReaderActivity : BaseActivity() {
             val state by viewModel.state.collectAsState()
             val general by settingsViewModel.general.collectAsState()
             val showPageNumber by readerPreferences.showPageNumber.collectAsState()
+            val thematicBackground by readerPreferences.readerThematicBackground.collectAsState()
             val bubbleReading by readerPreferences.bubbleReading.collectAsState()
+            val bubbleReadingDirection by readerPreferences.bubbleReadingDirection.collectAsState()
             val bubbleNavMenu by readerPreferences.bubbleNavMenu.collectAsState()
             val bubbleShowNumbers by readerPreferences.bubbleShowNumbers.collectAsState()
             val flashOnPageChange by readerPreferences.flashOnPageChange.collectAsState()
@@ -281,6 +287,34 @@ class ReaderActivity : BaseActivity() {
                     }
                     .then(if (general.keepScreenOn || isAutoScrolling) Modifier.keepScreenOn() else Modifier),
             ) {
+                if (thematicBackground) {
+                    val isMangaTheme = if (bubbleReading) {
+                        bubbleReadingDirection == ReaderPreferences.BubbleReadingDirection.MANGA
+                    } else {
+                        ReadingMode.fromPreference(viewModel.getMangaReadingMode()) != ReadingMode.LEFT_TO_RIGHT
+                    }
+                    val bgRes = if (isMangaTheme) R.drawable.reader_bg_manga else R.drawable.reader_bg_comic
+                    Image(
+                        painter = painterResource(bgRes),
+                        contentDescription = null,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .then(
+                                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                                    Modifier.blur(2.dp)
+                                } else {
+                                    Modifier
+                                },
+                            ),
+                    )
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .background(Color.Black.copy(alpha = 0.28f)),
+                    )
+                }
+
                 ReaderViewer()
 
                 if (isAutoScrolling) {

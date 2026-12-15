@@ -68,6 +68,11 @@ internal fun ColumnScope.GeneralPage(viewModel: ReaderSettingsViewModel) {
     )
 
     CheckboxItem(
+        label = stringResource(MR.strings.pref_reader_thematic_background),
+        pref = viewModel.preferences.readerThematicBackground,
+    )
+
+    CheckboxItem(
         label = stringResource(MR.strings.pref_bubble_reading),
         pref = viewModel.preferences.bubbleReading,
     )
