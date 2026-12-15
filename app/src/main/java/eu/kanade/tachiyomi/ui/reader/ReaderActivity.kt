@@ -294,6 +294,7 @@ class ReaderActivity : BaseActivity() {
                         ReadingMode.fromPreference(viewModel.getMangaReadingMode()) != ReadingMode.LEFT_TO_RIGHT
                     }
                     val bgRes = if (isMangaTheme) R.drawable.reader_bg_manga else R.drawable.reader_bg_comic
+                    val dimAlpha = if (isMangaTheme) 0.62f else 0.48f
                     Image(
                         painter = painterResource(bgRes),
                         contentDescription = null,
@@ -302,7 +303,7 @@ class ReaderActivity : BaseActivity() {
                             .fillMaxSize()
                             .then(
                                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                                    Modifier.blur(2.dp)
+                                    Modifier.blur(2.5.dp)
                                 } else {
                                     Modifier
                                 },
@@ -311,7 +312,7 @@ class ReaderActivity : BaseActivity() {
                     Box(
                         modifier = Modifier
                             .fillMaxSize()
-                            .background(Color.Black.copy(alpha = 0.28f)),
+                            .background(Color.Black.copy(alpha = dimAlpha)),
                     )
                 }
 
