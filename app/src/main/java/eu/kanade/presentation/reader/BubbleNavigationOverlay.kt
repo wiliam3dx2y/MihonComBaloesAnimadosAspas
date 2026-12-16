@@ -1,9 +1,16 @@
 package eu.kanade.presentation.reader
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -39,6 +46,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
@@ -59,6 +69,7 @@ import mihon.icons.materialsymbols.rounded.KeyboardArrowLeft
 import mihon.icons.materialsymbols.rounded.KeyboardArrowRight
 import mihon.icons.materialsymbols.rounded.Numbers
 import mihon.icons.materialsymbols.rounded.Refresh
+import mihon.icons.materialsymbols.rounded.Remove
 import mihon.icons.materialsymbols.roundedfilled.Visibility
 import mihon.icons.materialsymbols.roundedfilled.VisibilityOff
 import tachiyomi.i18n.MR
@@ -80,10 +91,13 @@ fun BubbleNavigationOverlay(
     uiState: BubbleUiState,
     showMenu: Boolean,
     showNumbers: Boolean,
+    bubbleZoomPercent: Int,
     abovePageIndicator: Boolean,
     onPrevious: () -> Unit,
     onNext: () -> Unit,
     onSelectBubble: (Int) -> Unit,
+    onZoomDecrease: () -> Unit,
+    onZoomIncrease: () -> Unit,
     onToggleMagnifier: () -> Unit,
     onToggleNumbers: () -> Unit,
     onStartEdit: () -> Unit,
@@ -104,6 +118,35 @@ fun BubbleNavigationOverlay(
     val bottomExtraPadding = if (abovePageIndicator) 30.dp else 10.dp
 
     Box(modifier = Modifier.fillMaxSize()) {
+        // Scanning laser line animation during first-time page detection
+        AnimatedVisibility(
+            visible = uiState.isDetecting && !uiState.isEditing,
+            enter = fadeIn(),
+            exit = fadeOut(),
+            modifier = Modifier.fillMaxSize(),
+        ) {
+            BubbleScanOverlay(
+                bottomPadding = if (showMenu) bottomExtraPadding + 78.dp else bottomExtraPadding + 16.dp,
+            )
+        }
+
+        // Live bubble zoom pill (- 2.5x +) in the top margin when the navigation menu is active
+        AnimatedVisibility(
+            visible = showMenu && !uiState.isEditing,
+            enter = fadeIn(),
+            exit = fadeOut(),
+            modifier = Modifier
+                .align(Alignment.TopCenter)
+                .statusBarsPadding()
+                .padding(top = 8.dp),
+        ) {
+            LiveZoomPill(
+                zoomPercent = bubbleZoomPercent,
+                onDecrease = onZoomDecrease,
+                onIncrease = onZoomIncrease,
+            )
+        }
+
         // Hint pill at the top while editing bubbles
         AnimatedVisibility(
             visible = uiState.isEditing,
@@ -310,6 +353,138 @@ fun BubbleNavigationOverlay(
                     }
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun LiveZoomPill(
+    zoomPercent: Int,
+    onDecrease: () -> Unit,
+    onIncrease: () -> Unit,
+) {
+    val canDecrease = zoomPercent > 150
+    val canIncrease = zoomPercent < 400
+    val label = if (zoomPercent % 100 == 0) {
+        "${zoomPercent / 100}x"
+    } else {
+        "%.1fx".format(zoomPercent / 100f)
+    }
+
+    Surface(
+        color = BarBackground,
+        shape = RoundedCornerShape(22.dp),
+        border = BorderStroke(1.dp, BarBorder),
+        modifier = Modifier.clickable(
+            interactionSource = remember { MutableInteractionSource() },
+            indication = null,
+            onClick = {},
+        ),
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(2.dp),
+            modifier = Modifier.padding(horizontal = 6.dp, vertical = 3.dp),
+        ) {
+            Box(
+                contentAlignment = Alignment.Center,
+                modifier = Modifier
+                    .size(34.dp)
+                    .clip(CircleShape)
+                    .background(if (canDecrease) Color(0x22FFFFFF) else Color.Transparent)
+                    .clickable(enabled = canDecrease, onClick = onDecrease),
+            ) {
+                Icon(
+                    imageVector = MaterialSymbols.Rounded.Remove,
+                    contentDescription = stringResource(MR.strings.bubble_zoom_decrease),
+                    tint = if (canDecrease) IconTint else DisabledIconTint,
+                    modifier = Modifier.size(20.dp),
+                )
+            }
+
+            Text(
+                text = label,
+                color = IconTint,
+                fontSize = 13.sp,
+                fontWeight = FontWeight.Bold,
+                modifier = Modifier.padding(horizontal = 8.dp),
+            )
+
+            Box(
+                contentAlignment = Alignment.Center,
+                modifier = Modifier
+                    .size(34.dp)
+                    .clip(CircleShape)
+                    .background(if (canIncrease) Color(0x22FFFFFF) else Color.Transparent)
+                    .clickable(enabled = canIncrease, onClick = onIncrease),
+            ) {
+                Icon(
+                    imageVector = MaterialSymbols.Rounded.Add,
+                    contentDescription = stringResource(MR.strings.bubble_zoom_increase),
+                    tint = if (canIncrease) IconTint else DisabledIconTint,
+                    modifier = Modifier.size(20.dp),
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun BubbleScanOverlay(bottomPadding: androidx.compose.ui.unit.Dp) {
+    val transition = rememberInfiniteTransition(label = "bubbleScan")
+    val progress by transition.animateFloat(
+        initialValue = 0.08f,
+        targetValue = 0.92f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 1050, easing = FastOutSlowInEasing),
+            repeatMode = RepeatMode.Reverse,
+        ),
+        label = "scanLineY",
+    )
+
+    Box(modifier = Modifier.fillMaxSize()) {
+        Canvas(modifier = Modifier.fillMaxSize()) {
+            val y = size.height * progress
+            val glowHalf = 28.dp.toPx()
+            val top = (y - glowHalf).coerceAtLeast(0f)
+            val bottom = (y + glowHalf).coerceAtMost(size.height)
+            drawRect(
+                brush = Brush.verticalGradient(
+                    colors = listOf(
+                        Color.Transparent,
+                        Color(0x55EF4444),
+                        Color.Transparent,
+                    ),
+                    startY = top,
+                    endY = bottom,
+                ),
+                topLeft = Offset(0f, top),
+                size = Size(size.width, bottom - top),
+            )
+            drawLine(
+                color = Color(0xD9EF4444),
+                start = Offset(0f, y),
+                end = Offset(size.width, y),
+                strokeWidth = 2.dp.toPx(),
+            )
+        }
+
+        Surface(
+            color = BarBackground,
+            shape = RoundedCornerShape(18.dp),
+            border = BorderStroke(1.dp, BarBorder),
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .navigationBarsPadding()
+                .padding(bottom = bottomPadding),
+        ) {
+            Text(
+                text = stringResource(MR.strings.bubble_scanning_page),
+                color = IconTint,
+                fontSize = 12.sp,
+                fontWeight = FontWeight.Medium,
+                modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp),
+            )
         }
     }
 }

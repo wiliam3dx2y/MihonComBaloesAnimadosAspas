@@ -405,6 +405,16 @@ abstract class PagerViewer(val activity: ReaderActivity) : Viewer {
         pref.set(!pref.get())
     }
 
+    /** Adjusts bubble zoom in real time by [deltaPercent] (e.g. -50 or +50 for 0.5x steps) within 1.5x..4.0x. */
+    fun adjustBubbleZoom(deltaPercent: Int) {
+        val pref = settingsViewModel.preferences.bubbleZoom
+        val current = pref.get()
+        val updated = (current + deltaPercent).coerceIn(150, 400)
+        if (updated == current) return
+        pref.set(updated)
+        currentHolder()?.refreshMagnifierZoom(updated / 100f, bubbleFitShape)
+    }
+
     fun startBubbleEditing() {
         if (!bubbleReading) return
         val _ = currentHolder()?.startBubbleEditing()

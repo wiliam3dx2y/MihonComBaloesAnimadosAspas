@@ -450,6 +450,9 @@
     <string name="bubble_nav_toggle_magnifier">Hide or show bubble zoom</string>
     <string name="bubble_nav_toggle_numbers">Show or hide bubble numbers</string>
     <string name="bubble_nav_edit">Edit bubbles and order</string>
+    <string name="bubble_zoom_decrease">Decrease bubble zoom</string>
+    <string name="bubble_zoom_increase">Increase bubble zoom</string>
+    <string name="bubble_scanning_page">First scan of this page…</string>
     <string name="bubble_edit_tool_order">Order</string>
     <string name="bubble_edit_tool_add">Add</string>
     <string name="bubble_edit_tool_adjust">Adjust</string>
