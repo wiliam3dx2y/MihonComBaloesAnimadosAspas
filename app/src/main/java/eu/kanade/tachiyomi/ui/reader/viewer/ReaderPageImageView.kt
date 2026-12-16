@@ -41,6 +41,7 @@ import com.github.chrisbanes.photoview.PhotoView
 import eu.kanade.tachiyomi.data.coil.ImageDecoder
 import eu.kanade.tachiyomi.data.coil.cropBorders
 import eu.kanade.tachiyomi.data.coil.webtoonStrips
+import eu.kanade.tachiyomi.ui.reader.setting.ReaderPreferences.BubbleDetectorModel
 import eu.kanade.tachiyomi.ui.reader.viewer.bubble.BubbleBox
 import eu.kanade.tachiyomi.ui.reader.viewer.bubble.BubbleDetector
 import eu.kanade.tachiyomi.ui.reader.viewer.bubble.BubbleEditStore
@@ -112,6 +113,9 @@ open class ReaderPageImageView @JvmOverloads constructor(
 
     /** Whether bubbles are read from the right, which is how manga is; set before the image is. */
     var bubbleRightToLeft = false
+
+    /** Which on-device ONNX detector model to run when finding bubbles. */
+    var bubbleDetectorModel = BubbleDetectorModel.RTDETR_V4
 
     /** Identifies the chapter and page so manual bubble edits can be saved and reloaded. */
     var bubbleChapterId: Long = -1L
@@ -477,7 +481,7 @@ open class ReaderPageImageView @JvmOverloads constructor(
         bubbleScope.launch {
             val auto = try {
                 withContext(Dispatchers.Default) {
-                    BubbleDetector.detect(context, bytes, bubbleRightToLeft)
+                    BubbleDetector.detect(context, bytes, bubbleRightToLeft, bubbleDetectorModel)
                 }
             } catch (e: Throwable) {
                 logcat(LogPriority.ERROR, e)
@@ -788,7 +792,7 @@ open class ReaderPageImageView @JvmOverloads constructor(
             } else {
                 val detected = try {
                     withContext(Dispatchers.Default) {
-                        BubbleDetector.detect(context, imageBytes, bubbleRightToLeft)
+                        BubbleDetector.detect(context, imageBytes, bubbleRightToLeft, bubbleDetectorModel)
                     }
                 } catch (e: Throwable) {
                     logcat(LogPriority.ERROR, e)

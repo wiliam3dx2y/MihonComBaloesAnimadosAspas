@@ -15,12 +15,17 @@ ORIGINAL COPYRIGHT NOTICES AND THIRD-PARTY CREDITS
    Copyright © 2015 Javier Tomás
    Copyright © 2024 Mihon Open Source Project
 
-2. ascon-bubble (https://huggingface.co/drmzero/ascon-bubble)
+2. ogkalu/comic-text-and-bubble-detector (https://huggingface.co/ogkalu/comic-text-and-bubble-detector)
+   Model file: app/src/main/assets/ogkalu-detector-v4-s-int8.onnx
+   License: Apache License, Version 2.0
+   Used as the default on-device RT-DETR v4 speech bubble and caption detector.
+
+3. ascon-bubble (https://huggingface.co/drmzero/ascon-bubble)
    Model file: app/src/main/assets/ascon-bubble-tiny-int8.onnx
    License: Apache License, Version 2.0
-   Used for on-device speech bubble and text box detection.
+   Used as the lightweight/fast on-device YOLOX-tiny speech bubble detector.
 
-3. ONNX Runtime (https://github.com/microsoft/onnxruntime)
+4. ONNX Runtime (https://github.com/microsoft/onnxruntime)
    Dependency: com.microsoft.onnxruntime:onnxruntime-android
    License: MIT License
    Copyright (c) Microsoft Corporation

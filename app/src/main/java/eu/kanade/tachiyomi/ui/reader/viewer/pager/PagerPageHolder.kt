@@ -59,6 +59,7 @@ class PagerPageHolder(
         pageColorFilter = viewer.pageColorFilter
         bubbleReading = viewer.bubbleReading
         bubbleRightToLeft = viewer.bubbleRightToLeft
+        bubbleDetectorModel = viewer.bubbleDetectorModel
         bubbleChapterId = page.chapter.chapter.id
         bubblePageKey = "${page.index}_${if (page is InsertPage) 1 else 0}"
         bubbleZoomProvider = { viewer.bubbleZoom }
