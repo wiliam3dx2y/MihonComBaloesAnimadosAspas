@@ -28,28 +28,29 @@ Este fork resolve isso criando uma **lupa localizada diretamente sobre cada bal�
 
 ### Funcionalidades para leitura confortável em telas pequenas (e grandes)
 
-- **Lupa localizada em alta resolução (sem zoom na página):** recorta e amplia o balão diretamente da imagem original (via `BitmapRegionDecoder`), mantendo o texto nítido e a página inteira intacta ao fundo, sem escurecimento e sem moldura.
-- **Recorte no formato do balão:** opção para recortar automaticamente o contorno real do balão, deixando a arte ao redor transparente para que o balão ampliado pareça pertencer naturalmente à página.
-- **Zoom ajustável:** controle deslizante de **1,5x até 4,0x** nas configurações do leitor, com ajuste automático nas bordas da tela para que o balão ampliado nunca fique cortado.
-- **Detecção offline no aparelho:** usa o modelo quantizado [`drmzero/ascon-bubble`](https://huggingface.co/drmzero/ascon-bubble) (`ascon-bubble-tiny-int8.onnx`) via ONNX Runtime — funciona 100% offline.
+- **Lupa localizada animada em alta resolução (sem zoom na página):** recorta e amplia o balão diretamente da imagem original (via `BitmapRegionDecoder`), com **animação suave de zoom-in / zoom-out / transição entre balões**, **sombra 3D suave**, pré-renderização LRU em segundo plano (sem piscar) e página inteira intacta ao fundo, sem escurecimento e sem moldura.
+- **Recorte inteligente no formato do balão (RGB):** recorta automaticamente o contorno real de balões brancos e coloridos, deixando a arte ao redor transparente para que o balão ampliado pareça saltar naturalmente da página.
+- **Zoom ajustável ao vivo:** ajuste rápido de **1,5x até 4,0x** tanto nas configurações quanto direto pelo controle inline **`- 2.5x +`** no menu inferior, com encaixe automático nas bordas da tela.
+- **Detecção offline de nova geração com cache persistente:** usa o modelo quantizado **RT-DETR v4** ([`ogkalu/comic-text-and-bubble-detector`](https://huggingface.co/ogkalu/comic-text-and-bubble-detector), `ogkalu-detector-v4-s-int8.onnx`) via ONNX Runtime — 100% offline, com cache persistente por capítulo (páginas já lidas abrem instantaneamente) e indicador **`Loading...`** animado na 1ª análise.
 - **Modo Mangá e Modo HQ (Comic):** escolha explícita entre **Mangá** (começa pelo balão superior direito, direita → esquerda) e **HQ / Comic** (começa pelo balão superior esquerdo, esquerda → direita), com reordenação instantânea das páginas abertas.
-- **Toque direto no balão:** toque diretamente sobre qualquer balão da página para abrir a lupa nele na hora, mesmo sem exibir o overlay de números.
-- **Menu de navegação semi-transparente (ativável/desativável):** barra ergonômica na parte inferior com **setas grandes nas extremidades esquerda e direita** (para navegar confortavelmente com os polegares) e controles centralizados:
-  - indicador clicável **`3/12`** com **seletor rápido por número** para pular para qualquer balão da página;
-  - botão para **ocultar/reexibir a lupa**;
-  - botão **`#`** para ligar/desligar o overlay com os números dos balões (sem entrar em edição);
+- **Toque direto no balão (abrir e fechar):** toque diretamente sobre qualquer balão da página para abrir a lupa nele na hora, e toque novamente no balão já ampliado para recolhê-lo suavemente ao estado normal.
+- **Menu de navegação + toques por área ao mesmo tempo:** barra inferior ergonômica semitransparente que funciona simultaneamente com as zonas de toque da tela, trazendo **setas grandes nas extremidades esquerda e direita** (toque curto avança/volta balão; **toque longo** pula direto para a página anterior/próxima) e controles centralizados:
+  - controle de zoom ao vivo **`- 2.5x +`**;
+  - botão com **ícone de balão** para ocultar/reexibir a lupa;
   - botão de **edição manual**.
-- **Overlay de números independente da edição:** visualize as caixas numeradas sobre a página e toque em qualquer balão/número para pular direto para ele sem alterar a ordem acidentalmente.
-- **Editor manual de balões e ordem (com salvamento local):** corrija facilmente qualquer falha de ordem ou detecção:
+- **Editor manual completo de balões e ordem (com salvamento local):** corrija facilmente qualquer falha de ordem ou detecção:
   - **Ordem:** toque nos balões na sequência desejada (`1, 2, 3...`);
   - **Adicionar (`+`):** arraste sobre a página para desenhar um balão que o detector não pegou;
+  - **Ajustar:** mova qualquer caixa e redimensione pelas **8 alças** nos cantos e bordas;
   - **Remover:** toque em qualquer caixa falsa/duplicada para removê-la;
   - inclui **Desfazer**, **Restaurar automático** e persistência automática por capítulo e página.
+- **Efeito realista de virar página (Page Curl):** simulação física de folha de papel dobrando com reflexo suave no verso, brilho cilíndrico e sombra projetada — acompanha a altura do seu dedo (canto superior, meio ou inferior), respeita automaticamente a direção Mangá (direita → esquerda) e HQ (esquerda → direita) e pode ser ligado/desligado em *Geral → Efeito de virar página*.
+- **Fundo temático no modo tela cheia (Mangá / HQ):** preenche as margens superior e inferior no modo retrato com arte temática discreta (desfocada e com escurecimento equilibrado), selecionada automaticamente conforme o modo Mangá ou HQ (ativável/desativável nas configurações).
 - **Gestos naturais e zoom livre:**
-  - **3 toques rápidos** ocultam ou reexibem a lupa — mantendo o estado desativado mesmo ao mudar de página até você reativar;
+  - **3 toques rápidos** ocultam ou reexibem a lupa — mantendo o estado pausado mesmo ao mudar de página até você reativar;
   - **Pinça** e **toque duplo** continuam totalmente livres para dar zoom normal na página quando quiser apreciar a arte;
   - Ao avançar de página, a lupa prepara automaticamente o **1º balão**; ao retroceder, o **último balão**.
-- **Suporte nativo a mangás/HQs locais em PDF:** coloque arquivos `.pdf` na fonte local do Mihon — o app gera a capa automaticamente da 1ª página e renderiza cada página sob demanda em alta nitidez usando o `PdfRenderer` nativo do Android (com cache temporário por capítulo), totalmente compatível com a lupa e o editor de balões.
+- **Suporte nativo a mangás/HQs locais em PDF:** coloque arquivos `.pdf` na fonte local do Mihon — o app gera a capa automaticamente da 1ª página e renderiza cada página sob demanda em alta nitidez usando o `PdfRenderer` nativo do Android (com cache temporário por capítulo), totalmente compatível com a lupa, o Page Curl e o editor de balões.
 
 ### Como ativar no app
 
@@ -57,16 +58,17 @@ Este fork resolve isso criando uma **lupa localizada diretamente sobre cada bal�
 2. Toque no centro da tela → ícone de **Configurações** → aba **General**.
 3. Ative **Read by speech bubble** e configure ao seu gosto:
    - **Speech bubble reading mode:** `Manga (top-right first)` ou `Comic / HQ (top-left first)`
-   - **Speech bubble zoom:** `1.5x` a `4.0x`
+   - **Speech bubble zoom:** `1.5x` a `4.0x` (também ajustável ao vivo na barra inferior)
    - **Show only the speech bubble, not the page around it**
-   - **Speech bubble navigation menu** (menu semi-transparente)
-   - **Show speech bubble numbers** (overlay de caixas numeradas)
-   - **Tap speech bubble to zoom** (tocar direto no balão sem números)
+   - **Speech bubble navigation menu** (barra inferior semitransparente, compatível com zonas de toque)
+   - **Tap speech bubble to zoom** (tocar direto no balão para abrir/fechar)
+   - **Thematic reader background (Manga / HQ)**
+   - **Page curl effect** (*Efeito de virar página*, abaixo de *Animar as transições de página*)
 
 ### Branches do repositório
 
 - **`dev`**: branch de desenvolvimento com as novidades mais recentes.
-- **`stable`**: checkpoints testados e estáveis (ex.: tag `v1.0-stable`).
+- **`stable`**: checkpoints testados e estáveis (ex.: tags `v1.0-stable`, `v1.1-stable`, `v1.2-stable`).
 
 ---
 
@@ -80,21 +82,18 @@ This fork adds an **on-device localized speech bubble magnifier**: speech bubble
 
 ### Key features for comfortable reading on small (and large) screens
 
-- **Localized high-resolution bubble magnifier:** decodes only the bubble region at full resolution via `BitmapRegionDecoder` and draws it in place without changing page zoom, dimming the background, or adding frames.
-- **Bubble-shape clipping:** optionally masks the magnified bubble to its actual contour so surrounding artwork remains visible.
-- **Adjustable zoom level:** slider from **1.5x to 4.0x**, automatically clamped inside screen bounds so edge bubbles are never cut off.
-- **Offline on-device detection:** runs [`drmzero/ascon-bubble`](https://huggingface.co/drmzero/ascon-bubble) (`ascon-bubble-tiny-int8.onnx`) locally via ONNX Runtime.
+- **Animated high-resolution bubble magnifier:** decodes only the bubble region at full resolution via `BitmapRegionDecoder` and animates it in place with **smooth pop-out / zoom-out / cross-pop transitions**, **soft 3D drop shadow**, and background LRU prefetching (zero flicker), without changing page zoom or dimming the page.
+- **RGB bubble-shape clipping:** masks both white and colored speech bubbles to their real contours so surrounding artwork stays visible.
+- **Live adjustable zoom:** adjust magnification from **1.5x to 4.0x** in settings or live via the inline **`- 2.5x +`** control in the bottom bar, automatically clamped inside screen bounds.
+- **Offline RT-DETR v4 detection with persistent cache:** runs [`ogkalu/comic-text-and-bubble-detector`](https://huggingface.co/ogkalu/comic-text-and-bubble-detector) (`ogkalu-detector-v4-s-int8.onnx`) locally via ONNX Runtime with per-chapter persistent caching and an animated **`Loading...`** badge on first analysis.
 - **Manga mode & Comic/HQ mode:** explicit reading order toggle between **Manga (top-right first, R → L)** and **Comic / HQ (top-left first, L → R)** with instant re-sorting on open pages.
-- **Direct tap-on-bubble zoom:** tap any speech bubble directly on the page to magnify it — even with number overlays turned off.
-- **Toggleable semi-transparent navigation bar:** thumb-friendly bottom bar with **large left/right arrows at the edges** and centered tools:
-  - clickable **`3/12`** indicator with a **quick number picker** to jump to any bubble on the page;
-  - **hide/show magnifier** toggle;
-  - **`#`** toggle to display numbered boxes without entering edit mode;
-  - **manual editor** button.
-- **Read-only numbered overlay:** view detected bubble numbers on the page and tap any box/number to jump straight to it without risking accidental order edits.
-- **Manual bubble & order editor (persisted per page):** fix detection or ordering mistakes anytime with **Order** (tap in sequence), **Add** (drag a rectangle), **Remove** (tap to delete), **Undo**, and **Auto reset**, saved locally per chapter and page.
+- **Direct tap-on-bubble zoom & dismiss:** tap any speech bubble on the page to magnify it, and tap the currently magnified bubble again to smoothly zoom it back down.
+- **Semi-transparent navigation bar + tap zones simultaneously:** thumb-friendly bottom bar that works side-by-side with screen tap zones, featuring **large left/right edge arrows** (short tap moves bubble-by-bubble; **long-press** jumps straight to the previous/next page), inline **`- 2.5x +`** zoom, a **speech-bubble toggle icon**, and the **manual editor** button.
+- **Full manual bubble & order editor (persisted per page):** fix detection or ordering mistakes anytime with **Order** (tap in sequence), **Add** (drag a rectangle), **Adjust** (move and resize with 8 handles), **Remove** (tap to delete), **Undo**, and **Auto reset**.
+- **Realistic Page Curl transition effect:** hardware-accelerated curved paper turn with subtle back-side artwork bleed-through, cylindrical specular highlight, and cast shadow — tracks your finger's vertical grab corner, adapts to L2R Comic and R2L Manga directions, respects thematic margins, and can be toggled in *General → Page curl effect*.
+- **Thematic portrait reader backgrounds (Manga / HQ):** subtle blurred, balanced artwork fills top and bottom full-screen margins automatically based on Manga or Comic mode (toggleable in settings).
 - **Unrestricted gestures:** **3 quick taps** pause/resume the magnifier across page turns; **pinch-to-zoom** and **double-tap zoom** stay completely free; moving to the next/previous page automatically targets the first/last bubble.
-- **Native local PDF support:** place `.pdf` files in Mihon's local source folder for automatic cover generation and on-demand high-resolution rendering via Android's built-in `PdfRenderer`, fully compatible with bubble detection and magnification.
+- **Native local PDF support:** place `.pdf` files in Mihon's local source folder for automatic cover generation and on-demand high-resolution rendering via Android's built-in `PdfRenderer`, fully compatible with bubble detection, magnification, and page curl.
 
 ### Building from source
 
@@ -132,7 +131,7 @@ Consulte também [CONTRIBUTING.md](./CONTRIBUTING.md) e [CODE_OF_CONDUCT.md](./C
 ### Créditos / Credits
 
 - **[Mihon](https://github.com/mihonapp/mihon)** e todos os seus [contribuidores](https://github.com/mihonapp/mihon/graphs/contributors) — base open source deste leitor (Apache License 2.0).
-- **[drmzero/ascon-bubble](https://huggingface.co/drmzero/ascon-bubble)** — modelo YOLOX-tiny ONNX usado na detecção de balões (Apache License 2.0).
+- **[ogkalu/comic-text-and-bubble-detector](https://huggingface.co/ogkalu/comic-text-and-bubble-detector)** — modelo RT-DETR v4 ONNX usado na detecção de balões (Apache License 2.0).
 - **[ONNX Runtime](https://github.com/microsoft/onnxruntime)** — runtime de inferência no dispositivo (MIT License).
 
 ### Aviso legal / Disclaimer
