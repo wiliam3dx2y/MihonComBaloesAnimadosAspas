@@ -82,6 +82,26 @@ open class ReaderPageImageView @JvmOverloads constructor(
 ) : FrameLayout(context, attrs, defStyleAttrs, defStyleRes) {
 
     private var pageView: View? = null
+    private val curlTmpTl = PointF()
+    private val curlTmpBr = PointF()
+
+    /**
+     * Populates [out] with the on-screen display bounds of the page image inside this view,
+     * clamped to `[0..width, 0..height]`. Returns false when the page is not ready yet.
+     */
+    fun getPageDisplayRect(out: RectF): Boolean {
+        val view = pageView as? SubsamplingScaleImageView ?: return false
+        if (!view.isReady || view.sWidth <= 0 || view.sHeight <= 0 || width <= 0 || height <= 0) return false
+        val tl = view.sourceToViewCoord(0f, 0f, curlTmpTl) ?: return false
+        val br = view.sourceToViewCoord(view.sWidth.toFloat(), view.sHeight.toFloat(), curlTmpBr) ?: return false
+        val l = minOf(tl.x, br.x).coerceIn(0f, width.toFloat())
+        val t = minOf(tl.y, br.y).coerceIn(0f, height.toFloat())
+        val r = maxOf(tl.x, br.x).coerceIn(0f, width.toFloat())
+        val b = maxOf(tl.y, br.y).coerceIn(0f, height.toFloat())
+        if (r - l < 16f || b - t < 16f) return false
+        out.set(l, t, r, b)
+        return true
+    }
 
     /**
      * The reader's grayscale and inverted colours for the page image alone, so the transition and error views

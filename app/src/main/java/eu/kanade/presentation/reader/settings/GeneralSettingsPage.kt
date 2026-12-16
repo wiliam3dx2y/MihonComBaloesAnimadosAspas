@@ -192,6 +192,13 @@ internal fun ColumnScope.GeneralPage(viewModel: ReaderSettingsViewModel) {
         label = stringResource(MR.strings.pref_page_transitions),
         pref = viewModel.preferences.pageTransitions,
     )
+    val pageTransitions by viewModel.preferences.pageTransitions.collectAsState()
+    if (pageTransitions) {
+        CheckboxItem(
+            label = stringResource(MR.strings.pref_page_curl),
+            pref = viewModel.preferences.pageCurl,
+        )
+    }
 
     CheckboxItem(
         label = stringResource(MR.strings.pref_flash_page),

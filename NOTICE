@@ -49,6 +49,7 @@ Modified files:
 - app/src/main/java/eu/kanade/tachiyomi/ui/reader/viewer/pager/PagerViewer.kt
 - gradle/libs.versions.toml
 - i18n/src/commonMain/moko-resources/base/strings.xml
+- i18n/src/commonMain/moko-resources/pt-rBR/strings.xml
 - source-local/src/main/kotlin/tachiyomi/source/local/LocalSource.kt
 - source-local/src/main/kotlin/tachiyomi/source/local/io/Format.kt
 
@@ -67,3 +68,4 @@ Added files:
 - app/src/main/java/eu/kanade/tachiyomi/ui/reader/viewer/bubble/BubbleOverlayView.kt
 - app/src/main/java/eu/kanade/tachiyomi/ui/reader/viewer/bubble/BubbleShape.kt
 - app/src/main/java/eu/kanade/tachiyomi/ui/reader/viewer/bubble/BubbleUiState.kt
+- app/src/main/java/eu/kanade/tachiyomi/ui/reader/viewer/pager/PageCurlRenderer.kt

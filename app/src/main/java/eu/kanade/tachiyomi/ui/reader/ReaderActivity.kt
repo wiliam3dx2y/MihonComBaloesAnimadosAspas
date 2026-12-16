@@ -357,6 +357,8 @@ class ReaderActivity : BaseActivity() {
                             abovePageIndicator = showPageNumber,
                             onPrevious = pagerViewer::moveBackward,
                             onNext = pagerViewer::moveForward,
+                            onPreviousPage = pagerViewer::moveToPreviousPage,
+                            onNextPage = pagerViewer::moveToNextPage,
                             onZoomDecrease = { pagerViewer.adjustBubbleZoom(-50) },
                             onZoomIncrease = { pagerViewer.adjustBubbleZoom(50) },
                             onToggleMagnifier = pagerViewer::toggleBubble,
@@ -734,12 +736,6 @@ class ReaderActivity : BaseActivity() {
      */
     fun onViewerTap(pos: Offset) {
         val action = settingsViewModel.navigation.value?.getAction(pos) ?: Action.MENU
-        if (readerPreferences.bubbleReading.get() && readerPreferences.bubbleNavMenu.get() && viewer is PagerViewer) {
-            if (viewModel.state.value.menuVisible || action == Action.MENU) {
-                toggleMenu()
-            }
-            return
-        }
         when (action) {
             Action.MENU -> toggleMenu()
             Action.FORWARD -> viewer?.moveForward()

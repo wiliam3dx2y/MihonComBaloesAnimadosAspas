@@ -136,6 +136,8 @@ abstract class PagerViewer(val activity: ReaderActivity) : Viewer {
         pager.descendantFocusability = ViewGroup.FOCUS_BLOCK_DESCENDANTS
         pager.offscreenPageLimit = 1
         pager.id = R.id.reader_pager
+        pager.isReversed = this is R2LPagerViewer
+        pager.pageCurlEnabled = general.usePageTransitions && settingsViewModel.preferences.pageCurl.get()
         pager.adapter = adapter
         pager.addOnPageChangeListener(pagerListener)
         pager.tapListener = { event ->
@@ -182,10 +184,17 @@ abstract class PagerViewer(val activity: ReaderActivity) : Viewer {
         }
 
         settingsViewModel.general.collectChanges(scope) { old, new ->
+            pager.pageCurlEnabled = new.usePageTransitions && settingsViewModel.preferences.pageCurl.get()
             if (old != null && old.theme != new.theme) {
                 refreshAdapter()
             }
         }
+        settingsViewModel.preferences.pageCurl.changes()
+            .drop(1)
+            .onEach { enabled ->
+                pager.pageCurlEnabled = general.usePageTransitions && enabled
+            }
+            .launchIn(scope)
         settingsViewModel.simplePaged.collectChanges(scope) { old, new ->
             if (old != null) {
                 refreshAdapter()
@@ -327,7 +336,12 @@ abstract class PagerViewer(val activity: ReaderActivity) : Viewer {
         val position = adapter.items.indexOf(page)
         if (position != -1) {
             val currentPosition = pager.currentItem
-            pager.setCurrentItem(position, true)
+            val isScrubbing = activity.isScrollingThroughPages
+            pager.suppressPageCurl = isScrubbing || kotlin.math.abs(position - currentPosition) > 1
+            pager.setCurrentItem(position, !isScrubbing && general.usePageTransitions)
+            if (isScrubbing) {
+                pager.suppressPageCurl = false
+            }
             // manually call onPageChange since ViewPager listener is not triggered in this case
             if (currentPosition == position) {
                 tracker.onPageChange(position)
@@ -349,6 +363,16 @@ abstract class PagerViewer(val activity: ReaderActivity) : Viewer {
 
     override fun moveBackward() {
         if (moveBubble(-1)) return
+        if (isReversed) moveRight() else moveLeft()
+    }
+
+    /** Jumps directly to the next page, skipping remaining bubbles on the current page. */
+    fun moveToNextPage() {
+        if (isReversed) moveLeft() else moveRight()
+    }
+
+    /** Jumps directly to the previous page, skipping remaining bubbles on the current page. */
+    fun moveToPreviousPage() {
         if (isReversed) moveRight() else moveLeft()
     }
 
@@ -467,6 +491,8 @@ abstract class PagerViewer(val activity: ReaderActivity) : Viewer {
             if (holder != null && paged.navigateToPan && holder.canPanRight()) {
                 holder.panRight()
             } else {
+                holder?.hideBubble()
+                pager.suppressPageCurl = false
                 pager.setCurrentItem(pager.currentItem + 1, general.usePageTransitions)
             }
         }
@@ -481,6 +507,8 @@ abstract class PagerViewer(val activity: ReaderActivity) : Viewer {
             if (holder != null && paged.navigateToPan && holder.canPanLeft()) {
                 holder.panLeft()
             } else {
+                holder?.hideBubble()
+                pager.suppressPageCurl = false
                 pager.setCurrentItem(pager.currentItem - 1, general.usePageTransitions)
             }
         }

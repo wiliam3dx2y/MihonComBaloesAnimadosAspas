@@ -10,8 +10,10 @@ import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -50,6 +52,8 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.vector.path
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -91,6 +95,8 @@ fun BubbleNavigationOverlay(
     abovePageIndicator: Boolean,
     onPrevious: () -> Unit,
     onNext: () -> Unit,
+    onPreviousPage: () -> Unit,
+    onNextPage: () -> Unit,
     onZoomDecrease: () -> Unit,
     onZoomIncrease: () -> Unit,
     onToggleMagnifier: () -> Unit,
@@ -199,6 +205,7 @@ fun BubbleNavigationOverlay(
                             icon = MaterialSymbols.Rounded.KeyboardArrowLeft,
                             contentDescription = stringResource(MR.strings.bubble_nav_prev),
                             onClick = onPrevious,
+                            onLongClick = onPreviousPage,
                         )
 
                         Row(
@@ -236,6 +243,7 @@ fun BubbleNavigationOverlay(
                             icon = MaterialSymbols.Rounded.KeyboardArrowRight,
                             contentDescription = stringResource(MR.strings.bubble_nav_next),
                             onClick = onNext,
+                            onLongClick = onNextPage,
                         )
                     }
                 }
@@ -456,19 +464,28 @@ private fun BubbleEditToolbar(
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun NavArrowButton(
     icon: ImageVector,
     contentDescription: String,
     onClick: () -> Unit,
+    onLongClick: () -> Unit,
 ) {
+    val haptic = LocalHapticFeedback.current
     Box(
         contentAlignment = Alignment.Center,
         modifier = Modifier
             .size(52.dp)
             .clip(CircleShape)
             .background(Color(0x26FFFFFF))
-            .clickable(onClick = onClick),
+            .combinedClickable(
+                onClick = onClick,
+                onLongClick = {
+                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                    onLongClick()
+                },
+            ),
     ) {
         Icon(
             imageVector = icon,

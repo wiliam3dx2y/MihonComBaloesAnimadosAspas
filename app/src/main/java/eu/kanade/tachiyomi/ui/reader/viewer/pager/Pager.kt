@@ -1,14 +1,22 @@
 package eu.kanade.tachiyomi.ui.reader.viewer.pager
 
 import android.content.Context
+import android.graphics.Canvas
+import android.graphics.RectF
 import android.os.Handler
 import android.os.Looper
 import android.view.HapticFeedbackConstants
 import android.view.KeyEvent
 import android.view.MotionEvent
+import android.view.View
 import android.view.ViewConfiguration
+import android.view.animation.DecelerateInterpolator
+import android.widget.Scroller
 import androidx.viewpager.widget.DirectionalViewPager
+import androidx.viewpager.widget.ViewPager
 import eu.kanade.tachiyomi.ui.reader.viewer.GestureDetectorWithLongTap
+import eu.kanade.tachiyomi.ui.reader.viewer.ReaderPageImageView
+import kotlin.math.abs
 import kotlin.math.hypot
 
 /**
@@ -46,6 +54,74 @@ open class Pager(
      * Long tap listener function to execute when a long tap is detected.
      */
     var longTapListener: ((MotionEvent) -> Boolean)? = null
+
+    /**
+     * Enables the realistic curled-paper page-turn effect on horizontal transitions.
+     */
+    var pageCurlEnabled: Boolean = false
+        set(value) {
+            if (field != value) {
+                field = value
+                invalidate()
+            }
+        }
+
+    /**
+     * True for Right-to-Left (Manga) reading direction where pages turn from left to right.
+     */
+    var isReversed: Boolean = false
+
+    /**
+     * Temporarily suppresses page-curl rendering during fast page-slider scrubbing.
+     */
+    var suppressPageCurl: Boolean = false
+
+    private val pageCurlRenderer = PageCurlRenderer(resources.displayMetrics.density)
+    private val topCurlRect = RectF()
+    private val bottomCurlRect = RectF()
+    private var lastTouchY: Float = -1f
+    private var curlFromUserDrag: Boolean = false
+
+    init {
+        installPageCurlScroller()
+        addOnPageChangeListener(
+            object : ViewPager.SimpleOnPageChangeListener() {
+                override fun onPageScrollStateChanged(state: Int) {
+                    when (state) {
+                        ViewPager.SCROLL_STATE_DRAGGING -> curlFromUserDrag = true
+                        ViewPager.SCROLL_STATE_IDLE -> {
+                            curlFromUserDrag = false
+                            suppressPageCurl = false
+                        }
+                    }
+                }
+            },
+        )
+    }
+
+    private fun installPageCurlScroller() {
+        runCatching {
+            val field = DirectionalViewPager::class.java.getDeclaredField("mScroller")
+            field.isAccessible = true
+            field.set(this, PageCurlScroller(context))
+        }
+    }
+
+    private inner class PageCurlScroller(context: Context) : Scroller(context, DecelerateInterpolator(1.35f)) {
+        override fun startScroll(startX: Int, startY: Int, dx: Int, dy: Int, duration: Int) {
+            val targetDuration = if (pageCurlEnabled && isHorizontal() && !suppressPageCurl) {
+                val fraction = if (width > 0) (abs(dx).toFloat() / width).coerceIn(0.25f, 1f) else 1f
+                (380f * fraction).toInt().coerceIn(160, 420)
+            } else {
+                duration
+            }
+            super.startScroll(startX, startY, dx, dy, targetDuration)
+        }
+
+        override fun startScroll(startX: Int, startY: Int, dx: Int, dy: Int) {
+            startScroll(startX, startY, dx, dy, 250)
+        }
+    }
 
     private val tapHandler = Handler(Looper.getMainLooper())
     private val touchSlop = ViewConfiguration.get(context).scaledTouchSlop
@@ -107,12 +183,87 @@ open class Pager(
      * Dispatches a touch event.
      */
     override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
+        when (ev.actionMasked) {
+            MotionEvent.ACTION_DOWN -> lastTouchY = ev.y
+            MotionEvent.ACTION_MOVE -> if (ev.pointerCount == 1) {
+                lastTouchY = if (lastTouchY < 0f) ev.y else (lastTouchY * 0.7f + ev.y * 0.3f)
+            }
+        }
         val handled = super.dispatchTouchEvent(ev)
         if (isGestureDetectorEnabled) {
             trackMultiTap(ev)
             gestureDetector.onTouchEvent(ev)
         }
         return handled
+    }
+
+    override fun dispatchDraw(canvas: Canvas) {
+        if (!pageCurlEnabled || !isHorizontal() || suppressPageCurl || width <= 0 || height <= 0) {
+            super.dispatchDraw(canvas)
+            return
+        }
+
+        val w = width
+        val sx = scrollX
+        var leftChild: View? = null
+        var rightChild: View? = null
+        for (i in 0 until childCount) {
+            val child = getChildAt(i)
+            if (child.visibility == View.GONE) continue
+            if (child.left < sx && child.right > sx) {
+                leftChild = child
+            } else if (child.left > sx && child.left < sx + w) {
+                rightChild = child
+            }
+        }
+
+        if (leftChild == null || rightChild == null) {
+            super.dispatchDraw(canvas)
+            return
+        }
+
+        val offset = ((sx - leftChild.left).toFloat() / w).coerceIn(0f, 1f)
+        if (offset <= 0.001f || offset >= 0.999f) {
+            super.dispatchDraw(canvas)
+            return
+        }
+
+        val topChild = if (isReversed) rightChild else leftChild
+        val bottomChild = if (isReversed) leftChild else rightChild
+        val curlFromRight = !isReversed
+        val progress = if (isReversed) 1f - offset else offset
+
+        val topHasRect = (topChild as? ReaderPageImageView)?.getPageDisplayRect(topCurlRect) == true
+        if (!topHasRect) {
+            topCurlRect.set(0f, 0f, width.toFloat(), height.toFloat())
+        }
+        val bottomHasRect = (bottomChild as? ReaderPageImageView)?.getPageDisplayRect(bottomCurlRect) == true
+        if (!bottomHasRect) {
+            bottomCurlRect.set(0f, 0f, width.toFloat(), height.toFloat())
+        }
+
+        val touchY = if (curlFromUserDrag && lastTouchY >= 0f) {
+            lastTouchY
+        } else {
+            topCurlRect.top + topCurlRect.height() * 0.74f
+        }
+
+        val drawTime = drawingTime
+        pageCurlRenderer.draw(
+            canvas = canvas,
+            viewportWidth = width,
+            viewportHeight = height,
+            scrollX = scrollX,
+            scrollY = scrollY,
+            topChild = topChild,
+            bottomChild = bottomChild,
+            topPageRect = topCurlRect,
+            bottomPageRect = bottomCurlRect,
+            progress = progress,
+            curlFromRight = curlFromRight,
+            touchY = touchY,
+            drawChildAt = { c, child -> drawChild(c, child, drawTime) },
+        )
     }
 
     private fun trackMultiTap(ev: MotionEvent) {
