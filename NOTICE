@@ -52,6 +52,7 @@ Modified files:
 - i18n/src/commonMain/moko-resources/pt-rBR/strings.xml
 - source-local/src/main/kotlin/tachiyomi/source/local/LocalSource.kt
 - source-local/src/main/kotlin/tachiyomi/source/local/io/Format.kt
+- source-local/src/main/kotlin/tachiyomi/source/local/metadata/EpubReaderExtensions.kt
 
 Added files:
 - NOTICE

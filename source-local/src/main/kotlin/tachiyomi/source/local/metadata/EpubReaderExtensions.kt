@@ -22,13 +22,19 @@ fun EpubReader.fillMetadata(manga: SManga, chapter: SChapter) {
         date = doc.select("meta[property=dcterms:modified]").first()
     }
 
-    creator?.text()?.let { manga.author = it }
-    description?.text()?.let { manga.description = it }
+    val creatorText = creator?.text()?.trim()?.takeUnless(::isPlaceholderMetadata)
+    val descriptionText = description?.text()?.trim()?.takeUnless(::isPlaceholderMetadata)
+    val titleText = title?.text()?.trim()?.takeUnless(::isPlaceholderMetadata)
 
-    title?.text()?.let { chapter.name = it }
+    creatorText?.let { manga.author = it }
+    descriptionText?.let { manga.description = it }
+
+    titleText?.let { chapter.name = it }
 
     doc.getElementsByTag("dc:publisher").eachText()
-        .ifEmpty { listOfNotNull(creator?.text()) }
+        .map { it.trim() }
+        .filterNot(::isPlaceholderMetadata)
+        .ifEmpty { listOfNotNull(creatorText) }
         .takeIf { it.isNotEmpty() }
         ?.let { chapter.scanlators = it }
 
@@ -44,3 +50,18 @@ fun EpubReader.fillMetadata(manga: SManga, chapter: SChapter) {
         }
     }
 }
+
+private fun isPlaceholderMetadata(value: String): Boolean {
+    if (value.isBlank()) return true
+    return value.lowercase(Locale.ROOT) in PLACEHOLDER_METADATA_VALUES
+}
+
+private val PLACEHOLDER_METADATA_VALUES = setOf(
+    "unknown",
+    "untitled",
+    "desconhecido",
+    "sem título",
+    "sem titulo",
+    "none",
+    "n/a",
+)
