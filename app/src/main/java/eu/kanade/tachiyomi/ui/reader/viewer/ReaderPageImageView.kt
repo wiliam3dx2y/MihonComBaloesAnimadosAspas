@@ -303,7 +303,7 @@ open class ReaderPageImageView @JvmOverloads constructor(
         if (!showBubbleNumbers && !tapBubbleToZoom) return false
         val hit = bubbleOverlay?.findBubbleAt(viewX, viewY, includeBadges = showBubbleNumbers) ?: -1
         if (hit < 0) return false
-        val magnifierActive = bubbleMagnifier?.isVisible == true || showJob?.isActive == true
+        val magnifierActive = bubbleMagnifier?.isShowing == true || showJob?.isActive == true
         if (hit == bubbleIndex && magnifierActive) return false
         return selectBubble(hit, zoom, fitShape)
     }
@@ -322,9 +322,9 @@ open class ReaderPageImageView @JvmOverloads constructor(
         val index = if (bubbleIndex in list.indices) bubbleIndex else 0
         val bubble = list[index]
 
-        if (magnifier.isVisible || showJob?.isActive == true) {
+        if (magnifier.isShowing || showJob?.isActive == true) {
             showJob?.cancel()
-            magnifier.hide()
+            magnifier.hide(animate = true)
             onBubbleMagnifierPausedChanged?.invoke(true)
             notifyBubbleStateChanged()
         } else {
@@ -374,9 +374,9 @@ open class ReaderPageImageView @JvmOverloads constructor(
 
     /** Hides the magnified bubble visually while keeping the selected bubble index. */
     private fun dismissMagnifier() {
-        val wasVisible = bubbleMagnifier?.isVisible == true || showJob?.isActive == true
+        val wasVisible = bubbleMagnifier?.isShowing == true || showJob?.isActive == true
         showJob?.cancel()
-        bubbleMagnifier?.hide()
+        bubbleMagnifier?.hide(animate = false)
         if (wasVisible) {
             notifyBubbleStateChanged()
         }
@@ -404,7 +404,7 @@ open class ReaderPageImageView @JvmOverloads constructor(
         return BubbleUiState(
             currentIndex = if (bubbleIndex in list.indices) bubbleIndex else -1,
             totalCount = list.size,
-            magnifierVisible = !isEditingBubbles && (bubbleMagnifier?.isVisible == true || showJob?.isActive == true),
+            magnifierVisible = !isEditingBubbles && (bubbleMagnifier?.isShowing == true || showJob?.isActive == true),
             isEditing = isEditingBubbles,
             editTool = editTool,
             editCanUndo = editUndoStack.isNotEmpty(),
@@ -419,9 +419,9 @@ open class ReaderPageImageView @JvmOverloads constructor(
         val view = pageView as? SubsamplingScaleImageView ?: return false
         if (!view.isReady) return false
 
-        wasMagnifierVisibleBeforeEdit = bubbleMagnifier?.isVisible == true || showJob?.isActive == true
+        wasMagnifierVisibleBeforeEdit = bubbleMagnifier?.isShowing == true || showJob?.isActive == true
         showJob?.cancel()
-        bubbleMagnifier?.hide()
+        bubbleMagnifier?.hide(animate = false)
 
         isEditingBubbles = true
         editTool = BubbleEditTool.REORDER

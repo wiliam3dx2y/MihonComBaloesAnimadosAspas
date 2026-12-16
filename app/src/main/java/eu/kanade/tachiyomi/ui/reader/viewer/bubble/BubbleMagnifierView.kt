@@ -1,5 +1,7 @@
 package eu.kanade.tachiyomi.ui.reader.viewer.bubble
 
+import android.animation.Animator
+import android.animation.AnimatorListenerAdapter
 import android.animation.ValueAnimator
 import android.content.Context
 import android.graphics.Bitmap
@@ -12,6 +14,7 @@ import android.graphics.PorterDuffXfermode
 import android.graphics.Rect
 import android.graphics.RectF
 import android.view.View
+import android.view.animation.DecelerateInterpolator
 import android.view.animation.OvershootInterpolator
 import com.davemorrissey.labs.subscaleview.SubsamplingScaleImageView
 import kotlinx.coroutines.Dispatchers
@@ -36,15 +39,17 @@ class BubbleMagnifierView(context: Context) : View(context) {
         xfermode = PorterDuffXfermode(PorterDuff.Mode.DST_IN)
     }
 
-    private val startBounds = RectF()
-    private val targetBounds = RectF()
-    private val drawBounds = RectF()
     private val shadowBounds = RectF()
 
     private var decoder: BitmapRegionDecoder? = null
-    private var rendered: RenderedBubble? = null
-    private var popAnimator: ValueAnimator? = null
-    private var animProgress = 1f
+    private var currentLayer: BubbleLayer? = null
+    private var exitingLayer: BubbleLayer? = null
+    private var enterAnimator: ValueAnimator? = null
+    private var exitAnimator: ValueAnimator? = null
+
+    /** True when a bubble is actively shown or animating in (false once hidden or animating out). */
+    val isShowing: Boolean
+        get() = currentLayer != null
 
     init {
         visibility = INVISIBLE
@@ -54,20 +59,22 @@ class BubbleMagnifierView(context: Context) : View(context) {
     fun setImage(bytes: ByteArray) {
         decoder?.recycle()
         decoder = BitmapRegionDecoder.newInstance(bytes, 0, bytes.size)
-        hide()
+        hide(animate = false)
     }
 
     /**
      * Shows [bubble], in pixels of the page's image, enlarged [zoom] times around its place on [pageView], or less
-     * if it would not fit the screen. A bubble the enlargement would push off the screen is moved back just far
-     * enough to fit. With [fitShape], only the bubble itself is drawn, not the page around it, when its outline can
-     * be found.
+     * if it would not fit the screen. Any previously visible bubble smoothly zooms back out to its original spot
+     * while the new one pops in.
      */
     suspend fun show(pageView: SubsamplingScaleImageView, bubble: RectF, zoom: Float, fitShape: Boolean) {
         val imageDecoder = decoder ?: return
         val viewWidth = if (width > 0) width else pageView.width
         val viewHeight = if (height > 0) height else pageView.height
         if (viewWidth <= 0 || viewHeight <= 0) return
+
+        // Immediately start shrinking the previous bubble back into the page while decoding the next one
+        beginExitCurrent()
 
         // A little room around the bubble, so its whole outline is in the picture
         val room = if (fitShape) max(bubble.width(), bubble.height()) * SHAPE_ROOM else 0f
@@ -103,79 +110,138 @@ class BubbleMagnifierView(context: Context) : View(context) {
             renderBubble(imageDecoder, region, destRect.width(), destRect.height(), fitShape)
         }
 
-        startBounds.set(originRect)
-        targetBounds.set(destRect)
-        rendered = bubbleResult
+        val incoming = BubbleLayer(bubbleResult, originRect, destRect, progress = 0f)
+        currentLayer = incoming
         visibility = VISIBLE
-        startPopAnimation()
+        startEnterAnimation(incoming)
     }
 
-    fun hide() {
-        popAnimator?.cancel()
-        popAnimator = null
-        rendered = null
+    fun hide(animate: Boolean = false) {
+        if (animate && currentLayer != null && visibility == VISIBLE) {
+            beginExitCurrent()
+            return
+        }
+        enterAnimator?.cancel()
+        enterAnimator = null
+        exitAnimator?.cancel()
+        exitAnimator = null
+        currentLayer = null
+        exitingLayer = null
         visibility = INVISIBLE
     }
 
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
         if (oldw > 0 && oldh > 0) {
             // The page is laid out again, so the bubble is no longer where it was
-            hide()
+            hide(animate = false)
         }
     }
 
     override fun onDetachedFromWindow() {
         super.onDetachedFromWindow()
-        popAnimator?.cancel()
-        popAnimator = null
+        enterAnimator?.cancel()
+        enterAnimator = null
+        exitAnimator?.cancel()
+        exitAnimator = null
         decoder?.recycle()
         decoder = null
-        rendered = null
+        currentLayer = null
+        exitingLayer = null
     }
 
-    private fun startPopAnimation() {
-        popAnimator?.cancel()
-        animProgress = 0f
-        drawBounds.set(startBounds)
-        popAnimator = ValueAnimator.ofFloat(0f, 1f).apply {
+    private fun startEnterAnimation(layer: BubbleLayer) {
+        enterAnimator?.cancel()
+        layer.progress = 0f
+        layer.updateDrawBounds()
+        enterAnimator = ValueAnimator.ofFloat(0f, 1f).apply {
             duration = POP_ANIM_DURATION_MS
             interpolator = OvershootInterpolator(POP_OVERSHOOT)
             addUpdateListener { animator ->
-                val t = animator.animatedValue as Float
-                animProgress = t
-                drawBounds.set(
-                    lerp(startBounds.left, targetBounds.left, t),
-                    lerp(startBounds.top, targetBounds.top, t),
-                    lerp(startBounds.right, targetBounds.right, t),
-                    lerp(startBounds.bottom, targetBounds.bottom, t),
-                )
+                if (currentLayer !== layer) return@addUpdateListener
+                layer.progress = animator.animatedValue as Float
+                layer.updateDrawBounds()
                 invalidate()
             }
             start()
         }
     }
 
-    override fun onDraw(canvas: Canvas) {
-        val item = rendered ?: return
-        val fade = (animProgress * 3f).coerceIn(0.35f, 1f)
-        val shadowAlpha = (255 * fade).toInt()
-        val bubbleAlpha = (255 * fade).toInt()
+    private fun beginExitCurrent() {
+        val outgoing = currentLayer ?: return
+        enterAnimator?.cancel()
+        enterAnimator = null
+        exitAnimator?.cancel()
+        exitAnimator = null
 
-        val padX = drawBounds.width() * item.shadowPadXFrac
-        val padY = drawBounds.height() * item.shadowPadYFrac
-        val offsetY = SHADOW_OFFSET_Y_DP * density * animProgress.coerceIn(0f, 1f)
+        currentLayer = null
+        exitingLayer = outgoing
+
+        val fromProgress = outgoing.progress.coerceIn(0f, 1f)
+        val scaledDuration = max(60L, (EXIT_ANIM_DURATION_MS * fromProgress).toLong())
+        var cancelled = false
+        exitAnimator = ValueAnimator.ofFloat(fromProgress, 0f).apply {
+            duration = scaledDuration
+            interpolator = DecelerateInterpolator(1.6f)
+            addUpdateListener { animator ->
+                if (exitingLayer !== outgoing) return@addUpdateListener
+                outgoing.progress = animator.animatedValue as Float
+                outgoing.updateDrawBounds()
+                invalidate()
+            }
+            addListener(
+                object : AnimatorListenerAdapter() {
+                    override fun onAnimationCancel(animation: Animator) {
+                        cancelled = true
+                    }
+
+                    override fun onAnimationEnd(animation: Animator) {
+                        if (cancelled) return
+                        if (exitingLayer === outgoing) {
+                            exitingLayer = null
+                            if (currentLayer == null) {
+                                visibility = INVISIBLE
+                            }
+                            invalidate()
+                        }
+                    }
+                },
+            )
+            start()
+        }
+    }
+
+    override fun onDraw(canvas: Canvas) {
+        exitingLayer?.let { drawLayer(canvas, it, isExiting = true) }
+        currentLayer?.let { drawLayer(canvas, it, isExiting = false) }
+    }
+
+    private fun drawLayer(canvas: Canvas, layer: BubbleLayer, isExiting: Boolean) {
+        val item = layer.rendered
+        val bounds = layer.drawBounds
+        val t = layer.progress.coerceIn(0f, 1f)
+        val fade = if (isExiting) {
+            (t * 1.4f).coerceIn(0f, 1f)
+        } else {
+            (t * 3f).coerceIn(0.35f, 1f)
+        }
+        val alpha = (255 * fade).toInt()
+        if (alpha <= 0) return
+
+        val padX = bounds.width() * item.shadowPadXFrac
+        val padY = bounds.height() * item.shadowPadYFrac
+        val offsetY = SHADOW_OFFSET_Y_DP * density * t
         shadowBounds.set(
-            drawBounds.left - padX,
-            drawBounds.top - padY + offsetY,
-            drawBounds.right + padX,
-            drawBounds.bottom + padY + offsetY,
+            bounds.left - padX,
+            bounds.top - padY + offsetY,
+            bounds.right + padX,
+            bounds.bottom + padY + offsetY,
         )
 
-        shadowPaint.alpha = shadowAlpha
+        shadowPaint.alpha = alpha
         canvas.drawBitmap(item.shadow, null, shadowBounds, shadowPaint)
 
-        bitmapPaint.alpha = bubbleAlpha
-        canvas.drawBitmap(item.bitmap, null, drawBounds, bitmapPaint)
+        bitmapPaint.alpha = alpha
+        canvas.drawBitmap(item.bitmap, null, bounds, bitmapPaint)
     }
 
     /**
@@ -327,7 +393,24 @@ class BubbleMagnifierView(context: Context) : View(context) {
         return if (min > max) size / 2 else center.coerceIn(min, max)
     }
 
-    private fun lerp(a: Float, b: Float, t: Float): Float = a + (b - a) * t
+    private class BubbleLayer(
+        val rendered: RenderedBubble,
+        val startBounds: RectF,
+        val targetBounds: RectF,
+        var progress: Float = 0f,
+    ) {
+        val drawBounds = RectF(startBounds)
+
+        fun updateDrawBounds() {
+            val t = progress
+            drawBounds.set(
+                startBounds.left + (targetBounds.left - startBounds.left) * t,
+                startBounds.top + (targetBounds.top - startBounds.top) * t,
+                startBounds.right + (targetBounds.right - startBounds.right) * t,
+                startBounds.bottom + (targetBounds.bottom - startBounds.bottom) * t,
+            )
+        }
+    }
 
     private data class RenderedBubble(
         val bitmap: Bitmap,
@@ -341,8 +424,9 @@ class BubbleMagnifierView(context: Context) : View(context) {
         const val SHAPE_ROOM = 0.06f
         const val SHAPE_PICTURE_SIDE = 220
 
-        const val POP_ANIM_DURATION_MS = 185L
-        const val POP_OVERSHOOT = 0.35f
+        const val POP_ANIM_DURATION_MS = 190L
+        const val EXIT_ANIM_DURATION_MS = 155L
+        const val POP_OVERSHOOT = 0.32f
 
         const val RECT_CORNER_DP = 6f
         const val SHADOW_OFFSET_Y_DP = 5f
