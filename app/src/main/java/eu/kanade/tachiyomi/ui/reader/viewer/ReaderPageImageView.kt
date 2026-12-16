@@ -897,15 +897,16 @@ open class ReaderPageImageView @JvmOverloads constructor(
                     isDetectingBubbles = true
                     syncBubbleOverlay()
                     notifyBubbleStateChanged()
+                    var detectionSucceeded = false
                     val detected = try {
                         withContext(Dispatchers.Default) {
                             BubbleDetector.detect(context, imageBytes, bubbleRightToLeft)
-                        }
+                        }.also { detectionSucceeded = true }
                     } catch (e: Throwable) {
                         logcat(LogPriority.ERROR, e)
                         emptyList()
                     }
-                    if (chapterId > 0L && pageKey != null) {
+                    if (detectionSucceeded && chapterId > 0L && pageKey != null) {
                         BubbleDetectionCache.save(context, chapterId, pageKey, detected)
                     }
                     detectedBubbles = detected
