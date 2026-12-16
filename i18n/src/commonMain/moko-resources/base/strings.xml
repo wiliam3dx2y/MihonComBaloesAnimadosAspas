@@ -437,9 +437,6 @@
     <string name="pref_bubble_reading_direction">Speech bubble reading mode</string>
     <string name="pref_bubble_mode_manga">Manga (top-right first)</string>
     <string name="pref_bubble_mode_comic">Comic / HQ (top-left first)</string>
-    <string name="pref_bubble_detector_model">Bubble detection model</string>
-    <string name="pref_bubble_model_rtdetr">RT-DETR v4 (more accurate)</string>
-    <string name="pref_bubble_model_yolox">YOLOX-tiny (faster)</string>
     <string name="pref_bubble_zoom">Speech bubble zoom</string>
     <string name="pref_bubble_fit_shape">Show only the speech bubble, not the page around it</string>
     <string name="pref_bubble_nav_menu">Speech bubble navigation menu</string>
@@ -452,7 +449,7 @@
     <string name="bubble_nav_edit">Edit bubbles and order</string>
     <string name="bubble_zoom_decrease">Decrease bubble zoom</string>
     <string name="bubble_zoom_increase">Increase bubble zoom</string>
-    <string name="bubble_scanning_page">First scan of this page…</string>
+    <string name="bubble_loading_page">Loading</string>
     <string name="bubble_edit_tool_order">Order</string>
     <string name="bubble_edit_tool_add">Add</string>
     <string name="bubble_edit_tool_adjust">Adjust</string>

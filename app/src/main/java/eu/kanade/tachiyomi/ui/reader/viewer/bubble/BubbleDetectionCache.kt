@@ -1,7 +1,6 @@
 package eu.kanade.tachiyomi.ui.reader.viewer.bubble
 
 import android.content.Context
-import eu.kanade.tachiyomi.ui.reader.setting.ReaderPreferences.BubbleDetectorModel
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import logcat.LogPriority
@@ -11,7 +10,7 @@ import tachiyomi.core.common.util.system.logcat
 import java.io.File
 
 /**
- * Caches automatic speech-bubble detections on disk per detector model, chapter, and page so revisiting a page
+ * Caches automatic RT-DETR v4 speech-bubble detections on disk per chapter and page so revisiting a page
  * (or reopening a chapter) skips ONNX inference and opens immediately.
  */
 object BubbleDetectionCache {
@@ -19,55 +18,49 @@ object BubbleDetectionCache {
     private const val DIR_NAME = "bubble_detection_cache"
 
     private val lock = Any()
-    private val cache = mutableMapOf<String, MutableMap<String, List<BubbleBox>>>()
+    private val cache = mutableMapOf<Long, MutableMap<String, List<BubbleBox>>>()
 
     suspend fun load(
         context: Context,
-        model: BubbleDetectorModel,
         chapterId: Long,
         pageKey: String,
     ): List<BubbleBox>? {
         return withContext(Dispatchers.IO) {
             synchronized(lock) {
-                loadBucketLocked(context, model, chapterId)[pageKey]
+                loadChapterLocked(context, chapterId)[pageKey]
             }
         }
     }
 
     suspend fun save(
         context: Context,
-        model: BubbleDetectorModel,
         chapterId: Long,
         pageKey: String,
         boxes: List<BubbleBox>,
     ) {
         withContext(Dispatchers.IO) {
             synchronized(lock) {
-                val bucket = loadBucketLocked(context, model, chapterId)
-                bucket[pageKey] = boxes.toList()
-                writeBucketLocked(context, model, chapterId, bucket)
+                val chapterMap = loadChapterLocked(context, chapterId)
+                chapterMap[pageKey] = boxes.toList()
+                writeChapterLocked(context, chapterId, chapterMap)
             }
         }
     }
 
-    private fun bucketKey(model: BubbleDetectorModel, chapterId: Long): String = "${model.name}_$chapterId"
-
-    private fun bucketFile(context: Context, model: BubbleDetectorModel, chapterId: Long): File {
+    private fun chapterFile(context: Context, chapterId: Long): File {
         val dir = File(context.cacheDir, DIR_NAME)
         if (!dir.exists()) dir.mkdirs()
-        return File(dir, "${model.name.lowercase()}_ch_$chapterId.json")
+        return File(dir, "rtdetr_v4_ch_$chapterId.json")
     }
 
-    private fun loadBucketLocked(
+    private fun loadChapterLocked(
         context: Context,
-        model: BubbleDetectorModel,
         chapterId: Long,
     ): MutableMap<String, List<BubbleBox>> {
-        val bKey = bucketKey(model, chapterId)
-        cache[bKey]?.let { return it }
+        cache[chapterId]?.let { return it }
 
         val map = mutableMapOf<String, List<BubbleBox>>()
-        val file = bucketFile(context, model, chapterId)
+        val file = chapterFile(context, chapterId)
         if (file.isFile) {
             try {
                 val root = JSONObject(file.readText())
@@ -88,20 +81,19 @@ object BubbleDetectionCache {
                     map[key] = boxes
                 }
             } catch (e: Throwable) {
-                logcat(LogPriority.ERROR, e) { "Failed to read bubble detection cache for $bKey" }
+                logcat(LogPriority.ERROR, e) { "Failed to read bubble detection cache for chapter $chapterId" }
             }
         }
-        cache[bKey] = map
+        cache[chapterId] = map
         return map
     }
 
-    private fun writeBucketLocked(
+    private fun writeChapterLocked(
         context: Context,
-        model: BubbleDetectorModel,
         chapterId: Long,
         map: Map<String, List<BubbleBox>>,
     ) {
-        val file = bucketFile(context, model, chapterId)
+        val file = chapterFile(context, chapterId)
         try {
             val root = JSONObject()
             for ((pageKey, boxes) in map) {
@@ -125,7 +117,7 @@ object BubbleDetectionCache {
                 tmp.delete()
             }
         } catch (e: Throwable) {
-            logcat(LogPriority.ERROR, e) { "Failed to write bubble detection cache for ${bucketKey(model, chapterId)}" }
+            logcat(LogPriority.ERROR, e) { "Failed to write bubble detection cache for chapter $chapterId" }
         }
     }
 }

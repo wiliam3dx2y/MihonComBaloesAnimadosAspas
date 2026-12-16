@@ -224,7 +224,6 @@ class ReaderActivity : BaseActivity() {
             val bubbleReadingDirection by readerPreferences.bubbleReadingDirection.collectAsState()
             val bubbleZoomPercent by readerPreferences.bubbleZoom.collectAsState()
             val bubbleNavMenu by readerPreferences.bubbleNavMenu.collectAsState()
-            val bubbleShowNumbers by readerPreferences.bubbleShowNumbers.collectAsState()
             val flashOnPageChange by readerPreferences.flashOnPageChange.collectAsState()
             val colorOverlayEnabled by readerPreferences.colorFilter.collectAsState()
             val colorOverlay by readerPreferences.colorFilterValue.collectAsState()
@@ -354,16 +353,13 @@ class ReaderActivity : BaseActivity() {
                         BubbleNavigationOverlay(
                             uiState = bubbleUiState,
                             showMenu = bubbleNavMenu,
-                            showNumbers = bubbleShowNumbers,
                             bubbleZoomPercent = bubbleZoomPercent,
                             abovePageIndicator = showPageNumber,
                             onPrevious = pagerViewer::moveBackward,
                             onNext = pagerViewer::moveForward,
-                            onSelectBubble = pagerViewer::selectBubble,
                             onZoomDecrease = { pagerViewer.adjustBubbleZoom(-50) },
                             onZoomIncrease = { pagerViewer.adjustBubbleZoom(50) },
                             onToggleMagnifier = pagerViewer::toggleBubble,
-                            onToggleNumbers = pagerViewer::toggleShowBubbleNumbers,
                             onStartEdit = pagerViewer::startBubbleEditing,
                             onSelectEditTool = pagerViewer::setBubbleEditTool,
                             onUndoEdit = pagerViewer::undoBubbleEdit,

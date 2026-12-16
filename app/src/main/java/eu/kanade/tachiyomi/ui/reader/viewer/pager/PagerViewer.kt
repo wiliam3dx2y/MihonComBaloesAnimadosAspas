@@ -227,13 +227,6 @@ abstract class PagerViewer(val activity: ReaderActivity) : Viewer {
                 }
             }
             .launchIn(scope)
-        settingsViewModel.preferences.bubbleDetectorModel.changes()
-            .drop(1)
-            .onEach {
-                refreshAdapter()
-                refreshBubbleUiState(currentHolder())
-            }
-            .launchIn(scope)
         settingsViewModel.preferences.readerThematicBackground.changes()
             .drop(1)
             .onEach { enabled ->
@@ -371,9 +364,6 @@ abstract class PagerViewer(val activity: ReaderActivity) : Viewer {
     val bubbleRightToLeft: Boolean
         get() = settingsViewModel.preferences.bubbleReadingDirection.get() ==
             ReaderPreferences.BubbleReadingDirection.MANGA
-
-    val bubbleDetectorModel: ReaderPreferences.BubbleDetectorModel
-        get() = settingsViewModel.preferences.bubbleDetectorModel.get()
 
     /**
      * Magnifies the bubble [step] places on the current page, if bubble reading is on. False when there is none

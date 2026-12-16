@@ -50,11 +50,6 @@ class ReaderPreferences(
         BubbleReadingDirection.MANGA,
     )
 
-    val bubbleDetectorModel: Preference<BubbleDetectorModel> = preferenceStore.getEnum(
-        "pref_bubble_detector_model",
-        BubbleDetectorModel.RTDETR_V4,
-    )
-
     /** How much a bubble is enlarged, in percent. */
     val bubbleZoom: Preference<Int> = preferenceStore.getInt("pref_bubble_zoom", 250)
 
@@ -297,11 +292,6 @@ class ReaderPreferences(
     enum class BubbleReadingDirection {
         MANGA,
         COMIC,
-    }
-
-    enum class BubbleDetectorModel {
-        RTDETR_V4,
-        YOLOX_TINY,
     }
 
     enum class FlashColor {

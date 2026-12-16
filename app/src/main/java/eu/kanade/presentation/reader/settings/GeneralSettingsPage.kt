@@ -31,11 +31,6 @@ private val bubbleDirections = listOf(
     MR.strings.pref_bubble_mode_comic to ReaderPreferences.BubbleReadingDirection.COMIC,
 )
 
-private val bubbleModels = listOf(
-    MR.strings.pref_bubble_model_rtdetr to ReaderPreferences.BubbleDetectorModel.RTDETR_V4,
-    MR.strings.pref_bubble_model_yolox to ReaderPreferences.BubbleDetectorModel.YOLOX_TINY,
-)
-
 private val flashColors = listOf(
     MR.strings.pref_flash_style_black to ReaderPreferences.FlashColor.BLACK,
     MR.strings.pref_flash_style_white to ReaderPreferences.FlashColor.WHITE,
@@ -90,17 +85,6 @@ internal fun ColumnScope.GeneralPage(viewModel: ReaderSettingsViewModel) {
                 FilterChip(
                     selected = bubbleDirection == value,
                     onClick = { viewModel.preferences.bubbleReadingDirection.set(value) },
-                    label = { Text(stringResource(labelRes)) },
-                )
-            }
-        }
-
-        val bubbleModel by viewModel.preferences.bubbleDetectorModel.collectAsState()
-        SettingsChipRow(MR.strings.pref_bubble_detector_model) {
-            bubbleModels.forEach { (labelRes, value) ->
-                FilterChip(
-                    selected = bubbleModel == value,
-                    onClick = { viewModel.preferences.bubbleDetectorModel.set(value) },
                     label = { Text(stringResource(labelRes)) },
                 )
             }

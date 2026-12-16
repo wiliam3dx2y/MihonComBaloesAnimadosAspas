@@ -18,14 +18,9 @@ ORIGINAL COPYRIGHT NOTICES AND THIRD-PARTY CREDITS
 2. ogkalu/comic-text-and-bubble-detector (https://huggingface.co/ogkalu/comic-text-and-bubble-detector)
    Model file: app/src/main/assets/ogkalu-detector-v4-s-int8.onnx
    License: Apache License, Version 2.0
-   Used as the default on-device RT-DETR v4 speech bubble and caption detector.
+   Used for on-device RT-DETR v4 speech bubble and caption detection.
 
-3. ascon-bubble (https://huggingface.co/drmzero/ascon-bubble)
-   Model file: app/src/main/assets/ascon-bubble-tiny-int8.onnx
-   License: Apache License, Version 2.0
-   Used as the lightweight/fast on-device YOLOX-tiny speech bubble detector.
-
-4. ONNX Runtime (https://github.com/microsoft/onnxruntime)
+3. ONNX Runtime (https://github.com/microsoft/onnxruntime)
    Dependency: com.microsoft.onnxruntime:onnxruntime-android
    License: MIT License
    Copyright (c) Microsoft Corporation
@@ -59,9 +54,12 @@ Modified files:
 
 Added files:
 - NOTICE
-- app/src/main/assets/ascon-bubble-tiny-int8.onnx
+- app/src/main/assets/ogkalu-detector-v4-s-int8.onnx
+- app/src/main/res/drawable-nodpi/reader_bg_comic.jpg
+- app/src/main/res/drawable-nodpi/reader_bg_manga.jpg
 - app/src/main/java/eu/kanade/presentation/reader/BubbleNavigationOverlay.kt
 - app/src/main/java/eu/kanade/tachiyomi/ui/reader/loader/PdfPageLoader.kt
+- app/src/main/java/eu/kanade/tachiyomi/ui/reader/viewer/bubble/BubbleDetectionCache.kt
 - app/src/main/java/eu/kanade/tachiyomi/ui/reader/viewer/bubble/BubbleDetector.kt
 - app/src/main/java/eu/kanade/tachiyomi/ui/reader/viewer/bubble/BubbleEditStore.kt
 - app/src/main/java/eu/kanade/tachiyomi/ui/reader/viewer/bubble/BubbleLayout.kt
